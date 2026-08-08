@@ -14,4 +14,22 @@ pub enum GameError {
     NotCreator,
     #[msg("Need at least 2 seats filled to start")]
     NotEnoughPlayers,
+    #[msg("Game is not active")]
+    NotActive,
+    #[msg("It is not this player's turn")]
+    NotYourTurn,
+    #[msg("This action does not match the current turn phase")]
+    WrongPhase,
+    #[msg("The current seat is not a human")]
+    SeatNotHuman,
+    #[msg("The current seat is not a bot")]
+    SeatNotBot,
+    #[msg("The turn deadline has not passed yet")]
+    DeadlineNotReached,
+    #[msg("This tile cannot be bought")]
+    TileNotBuyable,
+    #[msg("Not enough balance for this purchase")]
+    CannotAfford,
+    #[msg("This player is not in jail")]
+    NotInJail,
 }

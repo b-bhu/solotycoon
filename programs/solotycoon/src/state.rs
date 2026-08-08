@@ -64,6 +64,9 @@ pub struct Game {
     pub last_roll: [u8; 2],
     /// Seat index of the winner; meaningful once `status == Ended`.
     pub winner: u8,
+    /// xorshift state for dice; seeded at creation, remixed with clock entropy
+    /// every roll. Swappable for MagicBlock's ephemeral VRF behind `logic::roll`.
+    pub rng_seed: u64,
     pub bump: u8,
 }
 

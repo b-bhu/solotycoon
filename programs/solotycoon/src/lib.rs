@@ -1,6 +1,7 @@
 pub mod constants;
 pub mod error;
 pub mod instructions;
+pub mod logic;
 pub mod state;
 
 use anchor_lang::prelude::*;
@@ -31,4 +32,27 @@ pub mod solotycoon {
         instructions::start_game::handle_start_game(ctx)
     }
 
+    pub fn roll_dice(ctx: Context<RollDice>) -> Result<()> {
+        instructions::roll_dice::handle_roll_dice(ctx)
+    }
+
+    pub fn buy_property(ctx: Context<BuyProperty>) -> Result<()> {
+        instructions::buy_property::handle_buy_property(ctx)
+    }
+
+    pub fn end_turn(ctx: Context<EndTurn>) -> Result<()> {
+        instructions::end_turn::handle_end_turn(ctx)
+    }
+
+    pub fn play_bot_turn(ctx: Context<PlayBotTurn>) -> Result<()> {
+        instructions::play_bot_turn::handle_play_bot_turn(ctx)
+    }
+
+    pub fn force_skip(ctx: Context<ForceSkip>) -> Result<()> {
+        instructions::force_skip::handle_force_skip(ctx)
+    }
+
+    pub fn pay_bail(ctx: Context<PayBail>) -> Result<()> {
+        instructions::pay_bail::handle_pay_bail(ctx)
+    }
 }

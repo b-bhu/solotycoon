@@ -49,6 +49,8 @@ pub fn handle_create_game(ctx: Context<CreateGame>, game_id: u64) -> Result<()> 
     game.doubles_count = 0;
     game.last_roll = [0, 0];
     game.winner = 0;
+    let clock = Clock::get()?;
+    game.rng_seed = ((clock.slot << 32) ^ clock.unix_timestamp as u64) | 1;
     game.bump = ctx.bumps.game;
 
     Ok(())
