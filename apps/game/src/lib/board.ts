@@ -1,0 +1,181 @@
+/**
+ * Client-side display data for the 40 board tiles. Tile ORDER and economics
+ * must match programs/solotycoon/src/constants.rs — the chain stores only
+ * prices/rents/owners; names, colors, and themes live here.
+ *
+ * A game's country theme is encoded by the creator in the top byte of
+ * game_id, so every player derives the same board from on-chain state.
+ */
+import type { BN } from "@coral-xyz/anchor";
+
+export type TileKind =
+  | "go"
+  | "property"
+  | "railroad"
+  | "utility"
+  | "chance"
+  | "chest"
+  | "tax"
+  | "jailVisit"
+  | "freeParking"
+  | "goToJail";
+
+export interface TileInfo {
+  name: string;
+  short: string;
+  kind: TileKind;
+  price: number;
+  /** Color-group hex for property bands; undefined for specials. */
+  color?: string;
+}
+
+export const GROUP_COLORS = [
+  "#955436", // brown
+  "#aae0fa", // light blue
+  "#d93a96", // pink
+  "#f7941d", // orange
+  "#ed1b24", // red
+  "#fef200", // yellow
+  "#1fb25a", // green
+  "#0072bb", // dark blue
+];
+
+/** Classic character tokens, one per seat. */
+export const SEAT_TOKENS = ["🎩", "🐕", "🚗", "🛸"];
+export const SEAT_COLORS = ["#00e5ff", "#ff5c8a", "#ffd166", "#7cff6b"];
+export const SEAT_NAMES = ["Top Hat", "Dog", "Racecar", "UFO"];
+
+interface ThemeSpec {
+  id: number;
+  name: string;
+  flag: string;
+  /** 22 street names, board order (brown → dark blue). */
+  streets: string[];
+  /** 4 railroad names, board order. */
+  railroads: string[];
+  /** 2 utility names: [electric, water]. */
+  utilities: string[];
+}
+
+const THEME_SPECS: ThemeSpec[] = [
+  {
+    id: 0,
+    name: "United States",
+    flag: "🇺🇸",
+    streets: [
+      "Mediterranean Avenue", "Baltic Avenue",
+      "Oriental Avenue", "Vermont Avenue", "Connecticut Avenue",
+      "St. Charles Place", "States Avenue", "Virginia Avenue",
+      "St. James Place", "Tennessee Avenue", "New York Avenue",
+      "Kentucky Avenue", "Indiana Avenue", "Illinois Avenue",
+      "Atlantic Avenue", "Ventnor Avenue", "Marvin Gardens",
+      "Pacific Avenue", "North Carolina Avenue", "Pennsylvania Avenue",
+      "Park Place", "Boardwalk",
+    ],
+    railroads: ["Reading Railroad", "Pennsylvania Railroad", "B&O Railroad", "Short Line"],
+    utilities: ["Electric Company", "Water Works"],
+  },
+  {
+    id: 1,
+    name: "Japan",
+    flag: "🇯🇵",
+    streets: [
+      "Asakusa", "Ueno",
+      "Ikebukuro", "Akihabara", "Shinagawa",
+      "Roppongi", "Odaiba", "Harajuku",
+      "Ebisu", "Shinjuku", "Shibuya",
+      "Nihonbashi", "Marunouchi", "Ginza",
+      "Omotesando", "Daikanyama", "Nakameguro",
+      "Meguro", "Azabu", "Akasaka",
+      "Roppongi Hills", "Ginza Crossing",
+    ],
+    railroads: ["Yamanote Line", "Chuo Line", "Tokaido Shinkansen", "Narita Express"],
+    utilities: ["TEPCO Electric", "Tokyo Waterworks"],
+  },
+  {
+    id: 2,
+    name: "India",
+    flag: "🇮🇳",
+    streets: [
+      "Dharavi", "Chandni Chowk",
+      "Karol Bagh", "Lajpat Nagar", "Hauz Khas",
+      "Andheri", "Powai", "Juhu",
+      "Fort", "Colaba", "Bandra",
+      "Khan Market", "Connaught Place", "Lutyens' Delhi",
+      "Worli", "Nariman Point", "Marine Drive",
+      "Cyber City", "Golf Links", "Vasant Vihar",
+      "Altamount Road", "Malabar Hill",
+    ],
+    railroads: ["Mumbai Local", "Rajdhani Express", "Shatabdi Express", "Vande Bharat"],
+    utilities: ["Tata Power", "City Waterworks"],
+  },
+];
+
+export const THEMES = THEME_SPECS.map(({ id, name, flag }) => ({ id, name, flag }));
+
+/** Economics per tile index — must mirror the on-chain constants. */
+const PRICES = {
+  streets: [60, 60, 100, 100, 120, 140, 140, 160, 180, 180, 200, 220, 220, 240, 260, 260, 280, 300, 300, 320, 350, 400],
+  railroad: 200,
+  utility: 150,
+};
+const STREET_POSITIONS = [1, 3, 6, 8, 9, 11, 13, 14, 16, 18, 19, 21, 23, 24, 26, 27, 29, 31, 32, 34, 37, 39];
+const STREET_GROUPS = [0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4, 5, 5, 5, 6, 6, 6, 7, 7];
+const RAILROAD_POSITIONS = [5, 15, 25, 35];
+const UTILITY_POSITIONS = [12, 28];
+
+const short = (name: string) => name.split(" ")[0].slice(0, 7).toUpperCase();
+
+function buildBoard(spec: ThemeSpec): TileInfo[] {
+  const tiles: TileInfo[] = Array(40);
+  tiles[0] = { name: "GO", short: "GO", kind: "go", price: 0 };
+  tiles[2] = { name: "Community Chest", short: "CHEST", kind: "chest", price: 0 };
+  tiles[4] = { name: "Income Tax", short: "TAX", kind: "tax", price: 200 };
+  tiles[7] = { name: "Chance", short: "?", kind: "chance", price: 0 };
+  tiles[10] = { name: "Jail / Just Visiting", short: "JAIL", kind: "jailVisit", price: 0 };
+  tiles[17] = { name: "Community Chest", short: "CHEST", kind: "chest", price: 0 };
+  tiles[20] = { name: "Free Parking", short: "FREE", kind: "freeParking", price: 0 };
+  tiles[22] = { name: "Chance", short: "?", kind: "chance", price: 0 };
+  tiles[30] = { name: "Go To Jail", short: "GO→JAIL", kind: "goToJail", price: 0 };
+  tiles[33] = { name: "Community Chest", short: "CHEST", kind: "chest", price: 0 };
+  tiles[36] = { name: "Chance", short: "?", kind: "chance", price: 0 };
+  tiles[38] = { name: "Luxury Tax", short: "TAX", kind: "tax", price: 100 };
+
+  STREET_POSITIONS.forEach((pos, i) => {
+    tiles[pos] = {
+      name: spec.streets[i],
+      short: short(spec.streets[i]),
+      kind: "property",
+      price: PRICES.streets[i],
+      color: GROUP_COLORS[STREET_GROUPS[i]],
+    };
+  });
+  RAILROAD_POSITIONS.forEach((pos, i) => {
+    tiles[pos] = { name: spec.railroads[i], short: "🚂", kind: "railroad", price: PRICES.railroad };
+  });
+  UTILITY_POSITIONS.forEach((pos, i) => {
+    tiles[pos] = {
+      name: spec.utilities[i],
+      short: i === 0 ? "⚡" : "💧",
+      kind: "utility",
+      price: PRICES.utility,
+    };
+  });
+  return tiles;
+}
+
+const BOARDS: TileInfo[][] = THEME_SPECS.map(buildBoard);
+
+export function boardForTheme(themeId: number): TileInfo[] {
+  return BOARDS[themeId] ?? BOARDS[0];
+}
+
+/** Theme rides in the top byte of game_id (client-chosen, chain-agnostic). */
+export function encodeGameId(themeId: number, now: number): bigint {
+  return BigInt(now) | (BigInt(themeId & 0xff) << 56n);
+}
+
+export function themeFromGameId(gameId: BN): number {
+  const id = Number((BigInt(gameId.toString()) >> 56n) & 0xffn);
+  return id < THEME_SPECS.length ? id : 0;
+}

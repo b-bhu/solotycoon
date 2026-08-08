@@ -1,0 +1,969 @@
+{
+  "address": "6Z1eByoDtZdHZnSnQCri6xNhZD6U1tcUMe98A2kz3kQt",
+  "metadata": {
+    "name": "solotycoon",
+    "version": "0.1.0",
+    "spec": "0.1.0",
+    "description": "Created with Anchor"
+  },
+  "instructions": [
+    {
+      "name": "add_bot",
+      "discriminator": [
+        33,
+        251,
+        240,
+        162,
+        159,
+        44,
+        51,
+        74
+      ],
+      "accounts": [
+        {
+          "name": "game",
+          "writable": true
+        },
+        {
+          "name": "creator",
+          "signer": true,
+          "relations": [
+            "game"
+          ]
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "buy_property",
+      "discriminator": [
+        128,
+        136,
+        62,
+        184,
+        252,
+        187,
+        128,
+        130
+      ],
+      "accounts": [
+        {
+          "name": "game",
+          "writable": true
+        },
+        {
+          "name": "player",
+          "signer": true
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "create_game",
+      "discriminator": [
+        124,
+        69,
+        75,
+        66,
+        184,
+        220,
+        72,
+        206
+      ],
+      "accounts": [
+        {
+          "name": "game",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  103,
+                  97,
+                  109,
+                  101
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "creator"
+              },
+              {
+                "kind": "arg",
+                "path": "game_id"
+              }
+            ]
+          }
+        },
+        {
+          "name": "creator",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "game_id",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "delegate_game",
+      "discriminator": [
+        116,
+        183,
+        70,
+        107,
+        112,
+        223,
+        122,
+        210
+      ],
+      "accounts": [
+        {
+          "name": "payer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "buffer_game",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  117,
+                  102,
+                  102,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "game"
+              }
+            ],
+            "program": {
+              "kind": "const",
+              "value": [
+                82,
+                125,
+                190,
+                218,
+                159,
+                107,
+                131,
+                163,
+                230,
+                211,
+                218,
+                56,
+                235,
+                22,
+                36,
+                227,
+                208,
+                203,
+                246,
+                156,
+                31,
+                16,
+                78,
+                145,
+                116,
+                126,
+                223,
+                175,
+                23,
+                184,
+                56,
+                245
+              ]
+            }
+          }
+        },
+        {
+          "name": "delegation_record_game",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  100,
+                  101,
+                  108,
+                  101,
+                  103,
+                  97,
+                  116,
+                  105,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "game"
+              }
+            ],
+            "program": {
+              "kind": "account",
+              "path": "delegation_program"
+            }
+          }
+        },
+        {
+          "name": "delegation_metadata_game",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  100,
+                  101,
+                  108,
+                  101,
+                  103,
+                  97,
+                  116,
+                  105,
+                  111,
+                  110,
+                  45,
+                  109,
+                  101,
+                  116,
+                  97,
+                  100,
+                  97,
+                  116,
+                  97
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "game"
+              }
+            ],
+            "program": {
+              "kind": "account",
+              "path": "delegation_program"
+            }
+          }
+        },
+        {
+          "name": "game",
+          "docs": [
+            "delegation CPI reassigns the account's owner."
+          ],
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  103,
+                  97,
+                  109,
+                  101
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "payer"
+              },
+              {
+                "kind": "arg",
+                "path": "game_id"
+              }
+            ]
+          }
+        },
+        {
+          "name": "owner_program",
+          "address": "6Z1eByoDtZdHZnSnQCri6xNhZD6U1tcUMe98A2kz3kQt"
+        },
+        {
+          "name": "delegation_program",
+          "address": "DELeGGvXpWV2fqJUhqcF5ZSYMS4JTLjteaAMARRSaeSh"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "game_id",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "end_turn",
+      "discriminator": [
+        34,
+        247,
+        56,
+        118,
+        182,
+        41,
+        186,
+        237
+      ],
+      "accounts": [
+        {
+          "name": "game",
+          "writable": true
+        },
+        {
+          "name": "player",
+          "signer": true
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "force_skip",
+      "discriminator": [
+        209,
+        7,
+        208,
+        0,
+        218,
+        23,
+        248,
+        155
+      ],
+      "accounts": [
+        {
+          "name": "game",
+          "writable": true
+        },
+        {
+          "name": "cranker",
+          "docs": [
+            "Anyone may evict a player who blew the turn deadline."
+          ],
+          "signer": true
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "join_game",
+      "discriminator": [
+        107,
+        112,
+        18,
+        38,
+        56,
+        173,
+        60,
+        128
+      ],
+      "accounts": [
+        {
+          "name": "game",
+          "writable": true
+        },
+        {
+          "name": "player",
+          "signer": true
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "pay_bail",
+      "discriminator": [
+        134,
+        85,
+        99,
+        77,
+        16,
+        42,
+        43,
+        74
+      ],
+      "accounts": [
+        {
+          "name": "game",
+          "writable": true
+        },
+        {
+          "name": "player",
+          "signer": true
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "play_bot_turn",
+      "discriminator": [
+        187,
+        150,
+        51,
+        225,
+        170,
+        106,
+        129,
+        166
+      ],
+      "accounts": [
+        {
+          "name": "game",
+          "writable": true
+        },
+        {
+          "name": "cranker",
+          "docs": [
+            "Anyone may crank a bot's turn — typically another player's client."
+          ],
+          "signer": true
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "process_undelegation",
+      "discriminator": [
+        196,
+        28,
+        41,
+        206,
+        48,
+        37,
+        51,
+        167
+      ],
+      "accounts": [
+        {
+          "name": "base_account",
+          "writable": true
+        },
+        {
+          "name": "buffer",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  117,
+                  110,
+                  100,
+                  101,
+                  108,
+                  101,
+                  103,
+                  97,
+                  116,
+                  101,
+                  45,
+                  98,
+                  117,
+                  102,
+                  102,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "base_account"
+              }
+            ],
+            "program": {
+              "kind": "const",
+              "value": [
+                181,
+                183,
+                0,
+                225,
+                242,
+                87,
+                58,
+                192,
+                204,
+                6,
+                34,
+                1,
+                52,
+                74,
+                207,
+                151,
+                184,
+                53,
+                6,
+                235,
+                140,
+                229,
+                25,
+                152,
+                204,
+                98,
+                126,
+                24,
+                147,
+                128,
+                167,
+                62
+              ]
+            }
+          }
+        },
+        {
+          "name": "payer",
+          "writable": true
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "account_seeds",
+          "type": {
+            "vec": "bytes"
+          }
+        }
+      ]
+    },
+    {
+      "name": "roll_dice",
+      "discriminator": [
+        27,
+        140,
+        230,
+        215,
+        37,
+        178,
+        226,
+        114
+      ],
+      "accounts": [
+        {
+          "name": "game",
+          "writable": true
+        },
+        {
+          "name": "player",
+          "signer": true
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "settle_game",
+      "discriminator": [
+        96,
+        54,
+        24,
+        189,
+        239,
+        198,
+        86,
+        29
+      ],
+      "accounts": [
+        {
+          "name": "payer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "game",
+          "writable": true
+        },
+        {
+          "name": "magic_program",
+          "address": "Magic11111111111111111111111111111111111111"
+        },
+        {
+          "name": "magic_context",
+          "writable": true,
+          "address": "MagicContext1111111111111111111111111111111"
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "start_game",
+      "discriminator": [
+        249,
+        47,
+        252,
+        172,
+        184,
+        162,
+        245,
+        14
+      ],
+      "accounts": [
+        {
+          "name": "game",
+          "writable": true
+        },
+        {
+          "name": "creator",
+          "signer": true,
+          "relations": [
+            "game"
+          ]
+        }
+      ],
+      "args": []
+    }
+  ],
+  "accounts": [
+    {
+      "name": "Game",
+      "discriminator": [
+        27,
+        90,
+        166,
+        125,
+        74,
+        100,
+        121,
+        18
+      ]
+    }
+  ],
+  "errors": [
+    {
+      "code": 6000,
+      "name": "NotInLobby",
+      "msg": "Game is not in the lobby phase"
+    },
+    {
+      "code": 6001,
+      "name": "GameFull",
+      "msg": "Game is already full"
+    },
+    {
+      "code": 6002,
+      "name": "InvalidSeat",
+      "msg": "This seat action is not allowed"
+    },
+    {
+      "code": 6003,
+      "name": "AlreadySeated",
+      "msg": "This player already has a seat in this game"
+    },
+    {
+      "code": 6004,
+      "name": "NotCreator",
+      "msg": "Only the game creator can do this"
+    },
+    {
+      "code": 6005,
+      "name": "NotEnoughPlayers",
+      "msg": "Need at least 2 seats filled to start"
+    },
+    {
+      "code": 6006,
+      "name": "NotActive",
+      "msg": "Game is not active"
+    },
+    {
+      "code": 6007,
+      "name": "NotYourTurn",
+      "msg": "It is not this player's turn"
+    },
+    {
+      "code": 6008,
+      "name": "WrongPhase",
+      "msg": "This action does not match the current turn phase"
+    },
+    {
+      "code": 6009,
+      "name": "SeatNotHuman",
+      "msg": "The current seat is not a human"
+    },
+    {
+      "code": 6010,
+      "name": "SeatNotBot",
+      "msg": "The current seat is not a bot"
+    },
+    {
+      "code": 6011,
+      "name": "DeadlineNotReached",
+      "msg": "The turn deadline has not passed yet"
+    },
+    {
+      "code": 6012,
+      "name": "TileNotBuyable",
+      "msg": "This tile cannot be bought"
+    },
+    {
+      "code": 6013,
+      "name": "CannotAfford",
+      "msg": "Not enough balance for this purchase"
+    },
+    {
+      "code": 6014,
+      "name": "NotInJail",
+      "msg": "This player is not in jail"
+    },
+    {
+      "code": 6015,
+      "name": "NotEnded",
+      "msg": "Game is not finished yet"
+    }
+  ],
+  "types": [
+    {
+      "name": "Game",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "game_id",
+            "type": "u64"
+          },
+          {
+            "name": "creator",
+            "type": "pubkey"
+          },
+          {
+            "name": "status",
+            "type": {
+              "defined": {
+                "name": "GameStatus"
+              }
+            }
+          },
+          {
+            "name": "seats",
+            "type": {
+              "array": [
+                {
+                  "defined": {
+                    "name": "Seat"
+                  }
+                },
+                4
+              ]
+            }
+          },
+          {
+            "name": "seat_count",
+            "type": "u8"
+          },
+          {
+            "name": "board",
+            "type": {
+              "array": [
+                {
+                  "defined": {
+                    "name": "Tile"
+                  }
+                },
+                40
+              ]
+            }
+          },
+          {
+            "name": "turn",
+            "docs": [
+              "Seat index whose turn it is."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "phase",
+            "type": {
+              "defined": {
+                "name": "TurnPhase"
+              }
+            }
+          },
+          {
+            "name": "round",
+            "docs": [
+              "Full rounds completed; the demo-friendly game cap lives here."
+            ],
+            "type": "u16"
+          },
+          {
+            "name": "turn_deadline",
+            "docs": [
+              "Unix timestamp after which anyone may crank `force_skip`."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "doubles_count",
+            "docs": [
+              "Consecutive doubles this turn (3 → jail, classic rule)."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "last_roll",
+            "type": {
+              "array": [
+                "u8",
+                2
+              ]
+            }
+          },
+          {
+            "name": "winner",
+            "docs": [
+              "Seat index of the winner; meaningful once `status == Ended`."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "rng_seed",
+            "docs": [
+              "xorshift state for dice; seeded at creation, remixed with clock entropy",
+              "every roll. Swappable for MagicBlock's ephemeral VRF behind `logic::roll`."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "GameStatus",
+      "docs": [
+        "Lifecycle of a match. One account = one match, cradle to grave."
+      ],
+      "type": {
+        "kind": "enum",
+        "variants": [
+          {
+            "name": "Lobby"
+          },
+          {
+            "name": "Active"
+          },
+          {
+            "name": "Ended"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Seat",
+      "docs": [
+        "One participant. `player` is only meaningful when `kind == Human`."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "kind",
+            "type": {
+              "defined": {
+                "name": "SeatKind"
+              }
+            }
+          },
+          {
+            "name": "player",
+            "type": "pubkey"
+          },
+          {
+            "name": "balance",
+            "type": "u64"
+          },
+          {
+            "name": "position",
+            "type": "u8"
+          },
+          {
+            "name": "in_jail",
+            "type": "bool"
+          },
+          {
+            "name": "jail_turns",
+            "type": "u8"
+          },
+          {
+            "name": "bankrupt",
+            "type": "bool"
+          }
+        ]
+      }
+    },
+    {
+      "name": "SeatKind",
+      "type": {
+        "kind": "enum",
+        "variants": [
+          {
+            "name": "Empty"
+          },
+          {
+            "name": "Human"
+          },
+          {
+            "name": "Bot"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Tile",
+      "docs": [
+        "Per-tile *mutable* state only. Prices/rents/names are constants in the program."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "owner",
+            "docs": [
+              "Seat index of the owner, or `UNOWNED`."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "level",
+            "docs": [
+              "0–4 = houses, 5 = hotel. Only meaningful on property tiles."
+            ],
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "TurnPhase",
+      "docs": [
+        "What the current player owes the game loop next."
+      ],
+      "type": {
+        "kind": "enum",
+        "variants": [
+          {
+            "name": "AwaitingRoll"
+          },
+          {
+            "name": "AwaitingBuyDecision"
+          }
+        ]
+      }
+    }
+  ]
+}

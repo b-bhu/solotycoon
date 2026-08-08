@@ -1,0 +1,201 @@
+/**
+ * The multiplayer heart of the client. One hook that:
+ *  - subscribes to the game account (base layer in lobby, ER once delegated)
+ *  - keeps a decoded GameState in React state
+ *  - narrates state diffs into an event feed
+ *  - auto-cranks bot turns and force-skips blown deadlines
+ */
+import { Program } from "@coral-xyz/anchor";
+import { Connection, PublicKey } from "@solana/web3.js";
+import { useCallback, useEffect, useRef, useState } from "react";
+
+import { boardForTheme, SEAT_NAMES, themeFromGameId } from "../lib/board";
+import {
+  baseConnection,
+  enumName,
+  GameState,
+  getDelegationStatus,
+  makeProgram,
+  UNOWNED,
+} from "../lib/solana";
+import { GameWallet } from "../lib/wallet";
+
+const CRANK_COOLDOWN_MS = 1_500;
+
+function narrate(prev: GameState | null, next: GameState): string[] {
+  const lines: string[] = [];
+  if (!prev) return lines;
+
+  const BOARD = boardForTheme(themeFromGameId(next.gameId));
+  const seatName = (i: number) =>
+    enumName(next.seats[i].kind) === "bot" ? `Bot ${i + 1}` : SEAT_NAMES[i];
+
+  if (
+    prev.lastRoll[0] !== next.lastRoll[0] ||
+    prev.lastRoll[1] !== next.lastRoll[1] ||
+    prev.turn !== next.turn
+  ) {
+    const roller = prev.turn;
+    const [d1, d2] = next.lastRoll;
+    if (d1 > 0 && (prev.lastRoll[0] !== d1 || prev.lastRoll[1] !== d2)) {
+      const tile = BOARD[next.seats[roller].position];
+      lines.push(`${seatName(roller)} rolled ${d1}+${d2} → ${tile.name}`);
+    }
+  }
+
+  next.board.forEach((tile, i) => {
+    if (prev.board[i].owner !== tile.owner && tile.owner !== UNOWNED) {
+      lines.push(`${seatName(tile.owner)} bought ${BOARD[i].name} for $${BOARD[i].price}`);
+    }
+  });
+
+  next.seats.forEach((seat, i) => {
+    if (enumName(seat.kind) === "empty") return;
+    const delta = seat.balance.toNumber() - prev.seats[i].balance.toNumber();
+    const prevTile = prev.board.findIndex((t, j) => prev.board[j].owner !== next.board[j].owner);
+    if (delta !== 0 && prevTile === -1) {
+      lines.push(`${seatName(i)} ${delta > 0 ? "received" : "paid"} $${Math.abs(delta)}`);
+    }
+    if (!prev.seats[i].bankrupt && seat.bankrupt) {
+      lines.push(`💥 ${seatName(i)} is BANKRUPT`);
+    }
+    if (!prev.seats[i].inJail && seat.inJail) {
+      lines.push(`🚔 ${seatName(i)} went to jail`);
+    }
+  });
+
+  if (enumName(prev.status) !== "ended" && enumName(next.status) === "ended") {
+    lines.push(`🏆 ${seatName(next.winner)} WINS the game!`);
+  }
+  return lines;
+}
+
+export function useGame(pda: PublicKey, wallet: GameWallet) {
+  const [state, setState] = useState<GameState | null>(null);
+  const [feed, setFeed] = useState<string[]>([]);
+  const [onEr, setOnEr] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const programRef = useRef<Program | null>(null);
+  const prevStateRef = useRef<GameState | null>(null);
+  const lastCrankRef = useRef(0);
+
+  const applyUpdate = useCallback((next: GameState) => {
+    setFeed((old) => [...narrate(prevStateRef.current, next), ...old].slice(0, 12));
+    prevStateRef.current = next;
+    setState(next);
+  }, []);
+
+  // Subscription lifecycle: find the right connection, subscribe, and
+  // re-check routing whenever the game transitions (start → delegated).
+  useEffect(() => {
+    let disposed = false;
+    let subId: number | null = null;
+    let connection: Connection | null = null;
+
+    async function connect() {
+      const status = await getDelegationStatus(pda).catch(() => ({ isDelegated: false }));
+      if (disposed) return;
+
+      const fqdn = "fqdn" in status ? status.fqdn : undefined;
+      const delegated = status.isDelegated && !!fqdn;
+      connection = delegated ? new Connection(fqdn!, "confirmed") : baseConnection;
+      setOnEr(delegated);
+      const program = makeProgram(connection, wallet);
+      programRef.current = program;
+
+      const info = await connection.getAccountInfo(pda, "processed");
+      if (disposed) return;
+      if (info) applyUpdate(program.coder.accounts.decode("game", info.data) as GameState);
+
+      subId = connection.onAccountChange(
+        pda,
+        (account) => {
+          applyUpdate(program.coder.accounts.decode("game", account.data) as GameState);
+        },
+        "processed",
+      );
+    }
+
+    connect().catch((e) => setError(String(e)));
+
+    // Poll routing until the game reaches the ER (start_game → delegate).
+    const routingPoll = setInterval(async () => {
+      if (disposed || onEr) return;
+      const status = await getDelegationStatus(pda).catch(() => null);
+      if (status?.isDelegated && !disposed) {
+        if (subId !== null && connection) {
+          await connection.removeAccountChangeListener(subId).catch(() => {});
+          subId = null;
+        }
+        connect().catch((e) => setError(String(e)));
+      }
+    }, 3_000);
+
+    return () => {
+      disposed = true;
+      clearInterval(routingPoll);
+      if (subId !== null && connection) {
+        connection.removeAccountChangeListener(subId).catch(() => {});
+      }
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pda.toBase58(), onEr]);
+
+  const send = useCallback(
+    async (method: string, accounts: Record<string, PublicKey>, args: unknown[] = []) => {
+      const program = programRef.current;
+      if (!program) return;
+      setBusy(true);
+      setError(null);
+      try {
+        await (program.methods as any)[method](...args).accountsPartial(accounts).rpc();
+      } catch (e) {
+        setError(e instanceof Error ? e.message : String(e));
+      } finally {
+        setBusy(false);
+      }
+    },
+    [],
+  );
+
+  // Auto-crank: bot turns and blown deadlines. Every connected client does
+  // this; collisions are harmless (one lands, the rest fail silently).
+  useEffect(() => {
+    if (!state || enumName(state.status) !== "active") return;
+    const timer = setInterval(async () => {
+      const program = programRef.current;
+      if (!program || Date.now() - lastCrankRef.current < CRANK_COOLDOWN_MS) return;
+      const current = prevStateRef.current;
+      if (!current || enumName(current.status) !== "active") return;
+
+      const seat = current.seats[current.turn];
+      const isBot = enumName(seat.kind) === "bot";
+      const phase = enumName(current.phase);
+      const deadlineBlown = Date.now() / 1000 > current.turnDeadline.toNumber() + 2;
+
+      try {
+        if (isBot && phase === "awaitingRoll") {
+          lastCrankRef.current = Date.now();
+          await (program.methods as any)
+            .playBotTurn()
+            .accountsPartial({ game: pda, cranker: wallet.publicKey })
+            .rpc();
+        } else if (!isBot && deadlineBlown) {
+          lastCrankRef.current = Date.now();
+          await (program.methods as any)
+            .forceSkip()
+            .accountsPartial({ game: pda, cranker: wallet.publicKey })
+            .rpc();
+        }
+      } catch {
+        // Another client won the race — the subscription will catch us up.
+      }
+    }, 1_000);
+    return () => clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state ? enumName(state.status) : "none", pda.toBase58()]);
+
+  return { state, feed, onEr, busy, error, send };
+}
