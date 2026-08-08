@@ -5,6 +5,7 @@ pub mod logic;
 pub mod state;
 
 use anchor_lang::prelude::*;
+use ephemeral_rollups_sdk::anchor::ephemeral;
 
 pub use constants::*;
 pub use instructions::*;
@@ -12,6 +13,7 @@ pub use state::*;
 
 declare_id!("6Z1eByoDtZdHZnSnQCri6xNhZD6U1tcUMe98A2kz3kQt");
 
+#[ephemeral]
 #[program]
 pub mod solotycoon {
     use super::*;
@@ -54,5 +56,13 @@ pub mod solotycoon {
 
     pub fn pay_bail(ctx: Context<PayBail>) -> Result<()> {
         instructions::pay_bail::handle_pay_bail(ctx)
+    }
+
+    pub fn delegate_game(ctx: Context<DelegateGame>, game_id: u64) -> Result<()> {
+        instructions::delegate_game::handle_delegate_game(ctx, game_id)
+    }
+
+    pub fn settle_game(ctx: Context<SettleGame>) -> Result<()> {
+        instructions::settle_game::handle_settle_game(ctx)
     }
 }

@@ -32,4 +32,6 @@ pub enum GameError {
     CannotAfford,
     #[msg("This player is not in jail")]
     NotInJail,
+    #[msg("Game is not finished yet")]
+    NotEnded,
 }

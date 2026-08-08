@@ -6,6 +6,15 @@
   "packageManager": "pnpm@10.28.0",
   "scripts": {
     "build:program": "anchor build",
-    "test:program": "anchor test"
+    "test:program": "anchor test",
+    "smoke:er": "tsx scripts/smoke-er.ts"
+  },
+  "devDependencies": {
+    "@coral-xyz/anchor": "0.32.1",
+    "@magicblock-labs/ephemeral-rollups-sdk": "0.16.2",
+    "@solana/web3.js": "^1.98.4",
+    "@types/node": "^26.2.0",
+    "tsx": "^4.23.11",
+    "typescript": "^7.0.2"
   }
 }
