@@ -1,0 +1,11 @@
+{
+  "name": "solotycoon",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Monopoly-style multiplayer board game, fully on-chain on Solana + MagicBlock Ephemeral Rollups",
+  "packageManager": "pnpm@10.28.0",
+  "scripts": {
+    "build:program": "anchor build",
+    "test:program": "anchor test"
+  }
+}
