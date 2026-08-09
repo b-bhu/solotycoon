@@ -15,15 +15,27 @@ interface Props {
   cameraMode?: CameraMode;
   interactive?: boolean;
   onTileTap?: (tileIndex: number) => void;
+  /** True while a pawn is queued to move or mid-hop. */
+  onMovingChange?: (moving: boolean) => void;
   style?: ViewStyle;
 }
 
-export function BoardCanvas({ view, cameraMode = "tilted", interactive = true, onTileTap, style }: Props) {
+export function BoardCanvas({
+  view,
+  cameraMode = "tilted",
+  interactive = true,
+  onTileTap,
+  onMovingChange,
+  style,
+}: Props) {
   const hostRef = useRef<View>(null);
   const apiRef = useRef<BoardSceneApi | null>(null);
   const viewRef = useRef<BoardView | null>(view);
+  // Held in refs so a changing callback identity never remounts the scene.
   const tapRef = useRef(onTileTap);
   tapRef.current = onTileTap;
+  const movingRef = useRef(onMovingChange);
+  movingRef.current = onMovingChange;
 
   // Mount once. The scene module is imported lazily so three.js stays out of
   // the initial bundle path for screens that never show a board.
@@ -42,6 +54,7 @@ export function BoardCanvas({ view, cameraMode = "tilted", interactive = true, o
         cameraMode,
         interactive,
         onTileTap: (i) => tapRef.current?.(i),
+        onMovingChange: (m) => movingRef.current?.(m),
       });
       apiRef.current = api;
       if (viewRef.current) api.update(viewRef.current);

@@ -63,6 +63,12 @@ export interface MountOptions {
   interactive?: boolean;
   /** Called when the user taps a tile (inspector); index 0-39. */
   onTileTap?: (tileIndex: number) => void;
+  /**
+   * True while any pawn is mid-move — waiting on the dice to settle, or
+   * hopping. Lets the UI hold back decisions that only make sense once the
+   * piece has actually arrived, like the buy prompt.
+   */
+  onMovingChange?: (moving: boolean) => void;
 }
 
 export type MountBoardScene = (el: HTMLElement, opts?: MountOptions) => BoardSceneApi;

@@ -95,6 +95,17 @@ export function mountBoardScene(el: HTMLElement, opts: MountOptions = {}): Board
    *  can cancel one that hasn't started. */
   const pendingMoves = new Map<number, number>();
 
+  /** Pawn moves in flight — queued or animating. The UI holds arrival-
+   *  dependent prompts (the buy decision) while this is above zero. */
+  let movesInFlight = 0;
+  function beginMove(): void {
+    if (movesInFlight++ === 0) opts.onMovingChange?.(true);
+  }
+  function endMove(): void {
+    // Guard against going negative if a move is cancelled twice.
+    if (movesInFlight > 0 && --movesInFlight === 0) opts.onMovingChange?.(false);
+  }
+
   function renderOnce(): void {
     if (disposed) return;
     controls.update();
@@ -307,19 +318,27 @@ export function mountBoardScene(el: HTMLElement, opts: MountOptions = {}): Board
       if (queued !== undefined) {
         window.clearTimeout(queued);
         pendingMoves.delete(seat);
+        // The superseded move never runs, so release the count it took.
+        endMove();
       }
 
       if (shouldAnimate && moveDelay > 0) {
         const args = [seat, s.occupied, s.name, s.colorIndex, s.tile] as const;
+        beginMove();
         const timer = window.setTimeout(() => {
           pendingMoves.delete(seat);
-          if (disposed) return;
-          void pawnPool.reconcile(...args, true);
+          if (disposed) return endMove();
+          void pawnPool.reconcile(...args, true).finally(endMove);
           ensureLoopRunning();
         }, moveDelay);
         pendingMoves.set(seat, timer);
+      } else if (shouldAnimate) {
+        beginMove();
+        void pawnPool
+          .reconcile(seat, s.occupied, s.name, s.colorIndex, s.tile, true)
+          .finally(endMove);
       } else {
-        void pawnPool.reconcile(seat, s.occupied, s.name, s.colorIndex, s.tile, shouldAnimate);
+        void pawnPool.reconcile(seat, s.occupied, s.name, s.colorIndex, s.tile, false);
       }
     }
     if (anyMoved) ensureLoopRunning();
@@ -345,6 +364,7 @@ export function mountBoardScene(el: HTMLElement, opts: MountOptions = {}): Board
     disposed = true;
     pendingMoves.forEach((timer) => window.clearTimeout(timer));
     pendingMoves.clear();
+    movesInFlight = 0;
     if (rafId !== null) cancelAnimationFrame(rafId);
     window.removeEventListener("resize", resize);
     resizeObserver?.disconnect();

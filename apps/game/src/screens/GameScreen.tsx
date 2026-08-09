@@ -35,6 +35,10 @@ export function GameScreen({ pda, onExit }: Props) {
   const [pendingBots, setPendingBots] = useState(0);
   const [copied, setCopied] = useState(false);
   const [inspecting, setInspecting] = useState<number | null>(null);
+  // The chain flips to "awaiting buy" the moment a roll lands, but the piece
+  // is still travelling. Asking "buy this?" before it arrives reads as a
+  // decision about a tile you haven't reached yet, so hold the prompt.
+  const [moving, setMoving] = useState(false);
 
   const action = useCallback(
     (run: () => Promise<unknown>) => () => {
@@ -128,6 +132,7 @@ export function GameScreen({ pda, onExit }: Props) {
           cameraMode={spectating ? "flat" : "tilted"}
           interactive
           onTileTap={setInspecting}
+          onMovingChange={setMoving}
           style={styles.boardCanvas}
         />
       </View>
@@ -237,11 +242,11 @@ export function GameScreen({ pda, onExit }: Props) {
           canAddBot={totalSeats < MAX_SEATS}
           onAddBot={() => setPendingBots((b) => b + 1)}
           onStartGame={startGame}
-          showRollControls={myTurn && phase === "awaitingRoll"}
+          showRollControls={myTurn && phase === "awaitingRoll" && !moving}
           inJail={mySeat >= 0 && state.seats[mySeat].inJail}
           onRoll={rollDice}
           onPayBail={payBail}
-          showBuyDecision={myTurn && phase === "awaitingBuyDecision"}
+          showBuyDecision={myTurn && phase === "awaitingBuyDecision" && !moving}
           tileName={pendingTile.name}
           tilePrice={pendingTile.price}
           onBuy={buyProperty}
