@@ -2,6 +2,20 @@
 
 Monopoly-style multiplayer board game, fully on-chain on Solana + MagicBlock Ephemeral Rollups. Built for the MagicBlock Solana Blitz v7 hackathon (Aug 3–9, 2026). The core idea, architecture, scope, and week plan live in [docs/vision.md](docs/vision.md) — read it before making design suggestions, and keep it updated when decisions change.
 
+# How to talk to me
+
+Talk like we're in a meeting room, debugging together out loud. Not like a report.
+
+- Plain, spoken sentences. If you wouldn't say it out loud to someone across a table, don't write it.
+- No jargon dumps, no stacking three technical terms into one sentence to sound precise. Say the plain-English version first. If a technical term is genuinely needed, introduce it once, simply.
+- Skip the play-by-play of what you checked, grepped, or read. I don't need "let me trace X" or "confirming Y" — just tell me what you found and what it means.
+- Say the conclusion first, then back it up in a sentence or two if needed. Don't make me read four paragraphs to get to the point.
+- It's fine to be uncertain out loud ("I think it's X, not 100% sure") instead of hedging with long qualifier sentences.
+- Short is better than thorough. If it can be one sentence, make it one sentence.
+
+This is a general communication preference, not specific to any one topic (debugging, planning, whatever) — it applies to how you talk to me across the board in this repo.
+
+
 ## Attitude (top-level requirement)
 
 **Do not optimize for effort or time.** Never shrink an idea because it "might take too long" or "is a lot of work for a hackathon." We go 100%; failing while all-in is acceptable, holding back is not. Scope discipline exists only as *ordering* (core loop first, stretch goals after) — never as ambition-cutting. If something is hard, say it's hard and then help do it anyway.

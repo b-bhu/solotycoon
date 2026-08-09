@@ -1,0 +1,2387 @@
+<meta charset="utf-8" />
+<title>SoloTycoon — Grey Box</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font: 13px/1.4 ui-sans-serif, -apple-system, "Segoe UI", system-ui, sans-serif;
+    background: #241a14;
+    color: #2a2724;
+    overflow: hidden;
+  }
+  #app { position: fixed; inset: 0; }
+  canvas { display: block; }
+
+  #hud {
+    position: fixed; top: 14px; left: 14px; z-index: 10;
+    background: rgba(255,255,255,.93);
+    border: 1px solid #c9c4bb;
+    border-radius: 6px;
+    padding: 12px 14px;
+    width: 235px;
+    box-shadow: 0 2px 10px rgba(0,0,0,.09);
+  }
+  #hud h1 { margin: 0 0 2px; font-size: 13px; letter-spacing: .02em; }
+  #hud .sub { margin: 0 0 11px; font-size: 11px; color: #6d675e; }
+  .row { margin-bottom: 10px; }
+  .row:last-child { margin-bottom: 0; }
+  .lbl {
+    display: block; font-size: 10px; text-transform: uppercase;
+    letter-spacing: .07em; color: #6d675e; margin-bottom: 4px;
+  }
+  .seg { display: flex; gap: 0; border: 1px solid #c0bab0; border-radius: 4px; overflow: hidden; }
+  .seg button {
+    flex: 1; border: 0; background: #f6f4f1; padding: 6px 4px;
+    font: inherit; font-size: 11px; cursor: pointer; color: #2a2724;
+  }
+  .seg button + button { border-left: 1px solid #c0bab0; }
+  .seg button.on { background: #2a2724; color: #f6f4f1; }
+  input[type=range] { width: 100%; margin: 0; }
+  .val { float: right; color: #6d675e; font-variant-numeric: tabular-nums; }
+  #hint {
+    position: fixed; bottom: 12px; left: 14px; z-index: 10;
+    font-size: 11px; color: #6d675e;
+  }
+  #err {
+    position: fixed; inset: 0; display: none; place-items: center;
+    background: #e8e6e1; z-index: 50; padding: 40px; text-align: center;
+  }
+
+  /* --- Lobby --------------------------------------------------------------
+     The board keeps rendering behind this. `backdrop-filter` blurs whatever is
+     underneath, so the table stays recognisable but recedes; confirming just
+     removes the layer and the board is already there, no reload, no swap. */
+  #lobby { position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; }
+  #lobby.gone { opacity: 0; pointer-events: none; transition: opacity .45s ease; }
+  #lobbyGlass {
+    position: absolute; inset: 0;
+    backdrop-filter: blur(7px) saturate(.85);
+    background: rgba(20, 14, 10, .52);
+  }
+  #lobbyPanel {
+    position: relative;
+    width: 340px; padding: 26px 26px 22px;
+    background: #f2ece0; color: #2b2724;
+    border-radius: 10px;
+    box-shadow: 0 24px 60px rgba(0,0,0,.55);
+    font-family: Georgia, "Times New Roman", serif;
+  }
+  #lobbyPanel .eyebrow {
+    margin: 0 0 4px; font-size: 10px; letter-spacing: .14em;
+    text-transform: uppercase; color: #8a8177;
+    font-family: ui-sans-serif, system-ui, sans-serif;
+  }
+  #lobbyPanel h1 { margin: 0 0 18px; font-size: 26px; letter-spacing: .01em; }
+
+  /* Games list. Rejoining is answered here rather than on the landing page —
+     that page has no connected wallet, so no address to query with. */
+  .sectionLbl {
+    margin: 0 0 8px; font-size: 10px; letter-spacing: .12em;
+    text-transform: uppercase; color: #8a8177;
+    font-family: ui-sans-serif, system-ui, sans-serif;
+  }
+  #gamesList { list-style: none; margin: 0 0 12px; padding: 0; }
+  #gamesList li {
+    display: flex; align-items: center; gap: 10px;
+    padding: 10px 12px; margin-bottom: 7px; border-radius: 7px;
+    background: #e9e0cf; cursor: pointer;
+    font-family: ui-sans-serif, system-ui, sans-serif;
+  }
+  #gamesList li.live { background: #f6e9d8; box-shadow: inset 0 0 0 1.5px #d9a12c; }
+  #gamesList li.done { opacity: .62; cursor: default; }
+  #gamesList .meta { flex: 1; }
+  #gamesList .title { font-size: 13px; font-weight: 700; }
+  #gamesList .sub { font-size: 11px; color: #8a8177; }
+  #gamesList .state {
+    font-size: 10px; letter-spacing: .07em; text-transform: uppercase;
+    padding: 4px 8px; border-radius: 4px; white-space: nowrap;
+  }
+  #gamesList .state.turn { background: #b03b34; color: #fff; }
+  #gamesList .state.wait { background: #d9cdb4; color: #4a443c; }
+  #gamesList .state.over { background: transparent; color: #8a8177; }
+
+  #newGameBtn, #backBtn {
+    border: 0; border-radius: 7px; cursor: pointer;
+    font: 600 13px ui-sans-serif, system-ui, sans-serif;
+  }
+  #newGameBtn { width: 100%; padding: 12px; background: #2b2724; color: #f2ece0; }
+  #backBtn {
+    background: transparent; color: #8a8177; padding: 0 0 12px;
+    font-size: 12px;
+  }
+
+  #seats { list-style: none; margin: 0 0 18px; padding: 0; }
+  #seats li {
+    display: flex; align-items: center; gap: 11px;
+    padding: 9px 11px; margin-bottom: 7px; border-radius: 7px;
+    background: #e9e0cf;
+    font-family: ui-sans-serif, system-ui, sans-serif; font-size: 13px;
+  }
+  #seats li.empty { background: transparent; box-shadow: inset 0 0 0 1px #ddd3c0; }
+  #seats .pip { width: 22px; height: 22px; border-radius: 5px; flex: none; }
+  #seats .who { flex: 1; font-weight: 600; }
+  #seats .tag {
+    font-size: 10px; letter-spacing: .08em; text-transform: uppercase;
+    color: #8a8177;
+  }
+  #seats button {
+    border: 0; border-radius: 5px; padding: 5px 10px; cursor: pointer;
+    background: #2b2724; color: #f2ece0;
+    font: 600 11px ui-sans-serif, system-ui, sans-serif;
+  }
+  #seats li.empty button { background: #cfc5b2; color: #4a443c; }
+
+  .lobbyMeta {
+    display: flex; gap: 8px; margin-bottom: 18px;
+    font-family: ui-sans-serif, system-ui, sans-serif;
+  }
+  .lobbyMeta div {
+    flex: 1; padding: 8px 9px; border-radius: 6px; background: #e9e0cf;
+    display: flex; flex-direction: column; gap: 2px;
+  }
+  .lobbyMeta span { font-size: 9px; letter-spacing: .07em; text-transform: uppercase; color: #8a8177; }
+  .lobbyMeta b { font-size: 14px; font-variant-numeric: tabular-nums; }
+
+  #startBtn {
+    width: 100%; padding: 13px; border: 0; border-radius: 7px; cursor: pointer;
+    background: #b03b34; color: #fff;
+    font: 700 15px ui-sans-serif, system-ui, sans-serif; letter-spacing: .02em;
+  }
+  #startBtn:disabled { background: #cfc5b2; color: #8a8177; cursor: default; }
+  .lobbyNote {
+    margin: 10px 0 0; font-size: 11px; line-height: 1.45; color: #8a8177;
+    font-family: ui-sans-serif, system-ui, sans-serif; text-align: center;
+  }
+
+  #lobbyReopen {
+    position: fixed; bottom: 14px; right: 14px; z-index: 20;
+    border: 0; border-radius: 6px; padding: 9px 15px; cursor: pointer;
+    background: rgba(242,236,224,.92); color: #2b2724;
+    font: 600 12px ui-sans-serif, system-ui, sans-serif;
+  }
+  #lobbyReopen[hidden] { display: none; }
+
+  /* Tile inspector. Deliberately a flat DOM card, not 3D — it holds text, and
+     text on a tilted plane is unreadable. */
+  #card {
+    position: fixed; top: 14px; right: 14px; z-index: 20;
+    width: 268px; padding: 0 0 14px;
+    background: #f2ece0; color: #2b2724;
+    border-radius: 8px; overflow: hidden;
+    box-shadow: 0 8px 28px rgba(0,0,0,.42);
+    font-family: Georgia, "Times New Roman", serif;
+  }
+  #card[hidden] { display: none; }
+  #cardBand { height: 34px; background: #cdc8bf; }
+  #cardX {
+    position: absolute; top: 6px; right: 8px; z-index: 2;
+    border: 0; background: transparent; cursor: pointer;
+    font: 700 20px/1 ui-sans-serif, system-ui, sans-serif;
+    color: rgba(255,255,255,.85); padding: 2px 4px;
+  }
+  #card h2 { margin: 12px 16px 2px; font-size: 17px; letter-spacing: .01em; }
+  #cardKind {
+    margin: 0 16px 10px; font-size: 11px; letter-spacing: .1em;
+    text-transform: uppercase; color: #8a8177;
+    font-family: ui-sans-serif, system-ui, sans-serif;
+  }
+  #cardRows { margin: 0; padding: 0 16px; }
+  #cardRows div {
+    display: flex; justify-content: space-between; gap: 12px;
+    padding: 5px 0; border-top: 1px solid #e0d8c8; font-size: 13px;
+  }
+  #cardRows div:first-child { border-top: 0; }
+  #cardRows dt { color: #6d675e; }
+  #cardRows dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+  #cardRows .note {
+    display: block; border-top: 1px solid #e0d8c8; color: #8a8177;
+    font-size: 11px; line-height: 1.45; padding: 8px 0 0;
+    font-family: ui-sans-serif, system-ui, sans-serif;
+  }
+  #cardOwner {
+    margin: 10px 16px 0; padding: 7px 10px; border-radius: 5px;
+    background: #e6dcc8; font-size: 12px;
+    font-family: ui-sans-serif, system-ui, sans-serif;
+  }
+</style>
+
+<div id="app"></div>
+
+<div id="hud">
+  <h1>SoloTycoon — grey box</h1>
+  <p class="sub">lobby: games list · <b>v38</b></p>
+
+  <div class="row">
+    <span class="lbl">Camera</span>
+    <div class="seg" id="cam">
+      <button data-v="ortho">Flat</button>
+      <button data-v="persp" class="on">Tilted</button>
+    </div>
+  </div>
+
+  <div class="row">
+    <span class="lbl">Tilt <span class="val" id="tiltV">40°</span></span>
+    <input type="range" id="tilt" min="20" max="90" value="40" />
+  </div>
+
+  <div class="row">
+    <span class="lbl">Rotate <span class="val" id="spinV">45°</span></span>
+    <input type="range" id="spin" min="0" max="90" value="45" />
+  </div>
+
+  <div class="row">
+    <span class="lbl">Height scale <span class="val" id="hsV">1.0×</span></span>
+    <input type="range" id="hs" min="30" max="180" value="100" />
+  </div>
+
+  <div class="row">
+    <span class="lbl">Development <span class="val" id="devV">4 houses</span></span>
+    <input type="range" id="dev" min="0" max="5" value="4" />
+  </div>
+
+  <div class="row">
+    <span class="lbl">Move</span>
+    <div class="seg" id="mv">
+      <button data-v="1">+1</button>
+      <button data-v="3">+3</button>
+      <button data-v="7">+7</button>
+    </div>
+  </div>
+
+  <div class="row">
+    <span class="lbl">Dice <span class="val" id="rollV">—</span></span>
+    <div class="seg" id="rollSeg">
+      <button id="rollBtn">Roll &amp; move</button>
+    </div>
+  </div>
+
+  <div class="row">
+    <span class="lbl">Centre</span>
+    <div class="seg" id="ctr">
+      <button data-v="plain" class="on">Plain</button>
+      <button data-v="soft">Soft</button>
+      <button data-v="bold">Bold</button>
+    </div>
+  </div>
+
+  <div class="row">
+    <span class="lbl">Viewport</span>
+    <div class="seg" id="vp">
+      <button data-v="desk" class="on">Desktop</button>
+      <button data-v="phone">Phone</button>
+    </div>
+  </div>
+</div>
+
+<!-- Lobby. Sits over the live board, which stays visible and blurred behind the
+     glass — the game never vanishes, the panel just clears away on confirm. -->
+<div id="lobby">
+  <div id="lobbyGlass"></div>
+  <section id="lobbyPanel">
+    <header>
+      <p class="eyebrow">Devnet · connected</p>
+      <h1 id="lobbyTitle">Play</h1>
+    </header>
+
+    <!-- Games this wallet already has a seat in. Only answerable here, after
+         connect — the landing page has no address to query with. -->
+    <div id="myGames">
+      <p class="sectionLbl">Your games</p>
+      <ol id="gamesList"></ol>
+      <button id="newGameBtn">＋ New table</button>
+    </div>
+
+    <div id="tableView" hidden>
+      <button id="backBtn">← All games</button>
+      <ol id="seats"></ol>
+
+      <div class="lobbyMeta">
+        <div><span>Starting cash</span><b>$1,500</b></div>
+        <div><span>Turn limit</span><b>45s</b></div>
+        <div><span>Max rounds</span><b>30</b></div>
+      </div>
+
+      <button id="startBtn">Start game</button>
+      <p class="lobbyNote">Needs at least two players. Empty seats can be filled with bots.</p>
+    </div>
+  </section>
+</div>
+
+<button id="lobbyReopen" hidden>Lobby</button>
+
+<div id="card" hidden>
+  <button id="cardX" aria-label="Close">&times;</button>
+  <div id="cardBand"></div>
+  <h2 id="cardName"></h2>
+  <p id="cardKind"></p>
+  <dl id="cardRows"></dl>
+  <p id="cardOwner"></p>
+</div>
+
+<div id="hint">click any tile to inspect · drag to orbit · scroll to zoom</div>
+<div id="err"></div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://unpkg.com/three@0.169.0/build/three.module.js",
+  "three/addons/": "https://unpkg.com/three@0.169.0/examples/jsm/"
+} }
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+// ---------------------------------------------------------------------------
+// Board data. Mirrors programs/solotycoon/src/constants.rs BOARD[40] exactly —
+// same order, same prices, same groups. Names are client-side only (the chain
+// never sees them), which is what makes US/JP/IN pure re-skins.
+// ---------------------------------------------------------------------------
+const GO = 'go', PROP = 'prop', RAIL = 'rail', UTIL = 'util',
+      CHANCE = 'chance', CHEST = 'chest', TAX = 'tax',
+      JAIL = 'jail', PARK = 'park', GOTO = 'goto';
+
+// Base rents, straight from constants.rs. Rent rules per logic.rs::rent_for:
+//   property  — base, DOUBLED if one player owns the whole colour group
+//   railroad  — 25 x 2^(owned-1)  →  25 / 50 / 100 / 200
+//   utility   — dice total x4 (one owned) or x10 (both)
+// Houses are not implemented on-chain yet: `level` exists in state but rent
+// never reads it, so the card must not promise a house ladder.
+const RENT = {
+  1: 2, 3: 4, 6: 6, 8: 6, 9: 8, 11: 10, 13: 10, 14: 12, 16: 14, 18: 14,
+  19: 16, 21: 18, 23: 18, 24: 20, 26: 22, 27: 22, 29: 24, 31: 26, 32: 26,
+  34: 28, 37: 35, 39: 50,
+};
+
+const BOARD = [
+  [GO,     'GO',                 0,   -1],
+  [PROP,   'Mediterranean Ave',  60,   0],
+  [CHEST,  'Community Chest',    0,   -1],
+  [PROP,   'Baltic Ave',         60,   0],
+  [TAX,    'Income Tax',         200, -1],
+  [RAIL,   'Reading RR',         200,  8],
+  [PROP,   'Oriental Ave',       100,  1],
+  [CHANCE, 'Chance',             0,   -1],
+  [PROP,   'Vermont Ave',        100,  1],
+  [PROP,   'Connecticut Ave',    120,  1],
+  [JAIL,   'Jail',               0,   -1],
+  [PROP,   'St. Charles Place',  140,  2],
+  [UTIL,   'Electric Company',   150,  9],
+  [PROP,   'States Ave',         140,  2],
+  [PROP,   'Virginia Ave',       160,  2],
+  [RAIL,   'Pennsylvania RR',    200,  8],
+  [PROP,   'St. James Place',    180,  3],
+  [CHEST,  'Community Chest',    0,   -1],
+  [PROP,   'Tennessee Ave',      180,  3],
+  [PROP,   'New York Ave',       200,  3],
+  [PARK,   'Free Parking',       0,   -1],
+  [PROP,   'Kentucky Ave',       220,  4],
+  [CHANCE, 'Chance',             0,   -1],
+  [PROP,   'Indiana Ave',        220,  4],
+  [PROP,   'Illinois Ave',       240,  4],
+  [RAIL,   'B&O RR',             200,  8],
+  [PROP,   'Atlantic Ave',       260,  5],
+  [PROP,   'Ventnor Ave',        260,  5],
+  [UTIL,   'Water Works',        150,  9],
+  [PROP,   'Marvin Gardens',     280,  5],
+  [GOTO,   'Go To Jail',         0,   -1],
+  [PROP,   'Pacific Ave',        300,  6],
+  [PROP,   'North Carolina Ave', 300,  6],
+  [CHEST,  'Community Chest',    0,   -1],
+  [PROP,   'Pennsylvania Ave',   320,  6],
+  [RAIL,   'Short Line RR',      200,  8],
+  [CHANCE, 'Chance',             0,   -1],
+  [PROP,   'Park Place',         350,  7],
+  [TAX,    'Luxury Tax',         100, -1],
+  [PROP,   'Boardwalk',          400,  7],
+];
+
+// --- Layout ----------------------------------------------------------------
+// Classic board: corners are square, the 9 tiles between them are narrower.
+const TILE = 1.0;        // side-tile width
+const DEPTH = 1.55;      // how far a tile reaches inward from the edge
+const CORNER = DEPTH;    // corners are DEPTH x DEPTH
+const SIDE_SPAN = 9 * TILE;
+const HALF = CORNER + SIDE_SPAN / 2;   // centre -> outer edge
+
+/** Position + facing for tile `i`, walking clockwise from GO at the near-right corner. */
+function tileTransform(i) {
+  const isCorner = i % 10 === 0;
+  const side = Math.floor(i / 10);      // 0 bottom, 1 left, 2 top, 3 right
+  const k = i % 10;                     // 0 = the corner that starts this side
+
+  // Distance along the side from the outer rim to this tile's centre. Side
+  // tiles start where the corner ends, so the run begins at a full CORNER.
+  const t = CORNER + (k - 0.5) * TILE;
+  const w = isCorner ? CORNER : TILE;
+  const d = isCorner ? CORNER : DEPTH;
+  const outer = HALF;
+
+  let x, z, rot;
+  if (side === 0) {        // bottom edge, moving -X (GO is bottom-right)
+    x = isCorner ? outer - CORNER / 2 : outer - t;
+    z = outer - d / 2; rot = 0;
+  } else if (side === 1) { // left edge, moving -Z
+    x = -(outer - d / 2);
+    z = isCorner ? outer - CORNER / 2 : outer - t; rot = Math.PI / 2;
+  } else if (side === 2) { // top edge, moving +X
+    x = isCorner ? -(outer - CORNER / 2) : -(outer - t);
+    z = -(outer - d / 2); rot = 0;
+  } else {                 // right edge, moving +Z
+    x = outer - d / 2;
+    z = isCorner ? -(outer - CORNER / 2) : -(outer - t); rot = Math.PI / 2;
+  }
+
+  // `rot` swaps the tile's footprint on the left/right edges. `outX`/`outZ` are
+  // the unit vector pointing from the board centre outward for this side, so
+  // callers never have to re-derive which axis reaches inward.
+  const outX = side === 1 ? -1 : side === 3 ? 1 : 0;
+  const outZ = side === 0 ? 1 : side === 2 ? -1 : 0;
+  return { x, z, w: rot ? d : w, d: rot ? w : d, isCorner, side, outX, outZ };
+}
+
+/**
+ * Building height straight from price, so the board's economy is visible as a
+ * skyline: cheap browns are low blocks, Boardwalk towers. This is the main
+ * thing the grey box is here to test.
+ */
+function heightFor(kind, price) {
+  if (kind === PROP) return 0.34 + (price / 400) * 2.0;
+  if (kind === RAIL) return 0.78;
+  if (kind === UTIL) return 0.92;   // poles read as tall and thin
+  if (kind === JAIL || kind === GOTO) return 0.72;   // both jail corners get the bars
+  return 0;   // remaining corners + card/tax tiles stay flat for now
+}
+
+// --- Scene -----------------------------------------------------------------
+const app = document.getElementById('app');
+const scene = new THREE.Scene();
+// The room, not the country. A 1930s hotel lobby: dark walnut under a lamp.
+// Board is the brightest thing on screen; everything else recedes.
+scene.background = new THREE.Color('#241a14');
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+app.appendChild(renderer.domElement);
+
+// One warm key like a lamp hung over a table, plus a cool sky fill so the
+// shadow sides go blue-grey rather than muddy black.
+const key = new THREE.DirectionalLight(0xfff0d8, 2.35);
+key.position.set(7, 13, 6);
+key.castShadow = true;
+key.shadow.mapSize.set(2048, 2048);
+key.shadow.radius = 3;
+const S = 12;
+Object.assign(key.shadow.camera, { left: -S, right: S, top: S, bottom: -S, near: 0.5, far: 46 });
+scene.add(key);
+scene.add(new THREE.HemisphereLight(0xbcd2e8, 0x8a7f6d, 0.9));
+
+// Filmic tonemapping keeps the brass and reds from blowing out to flat white.
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+// --- Palette ---------------------------------------------------------------
+// 1930s Atlantic City into Art Deco New York. Colours that existed: limestone
+// cream, brick, terracotta, deep park green, brass, and black lacquer. No
+// gradients, no glow — this should read as painted plastic on a table.
+const DECO = {
+  card:      0xf2ece0,   // printed board stock
+  cardWarm:  0xe9e0cf,
+  corner:    0xe0d4bd,
+  slab:      0x22201d,   // dark rim, like a boxed board
+  // The centre is the banker's stage — a logo sits here, and later spoken
+  // callouts. It has to hold type, so it stays close to the card colour
+  // rather than competing with the tiles.
+  felt:      0xe6dcc8,
+  limestone: 0xe8dcc6,
+  brick:     0x9e4a35,
+  terra:     0xc2703f,
+  green:     0x2f5d50,
+  brass:     0xc9a227,
+  lacquer:   0x2b2724,
+  steel:     0x8a8f93,
+};
+
+/** Group bands, cheap → expensive. Deco-shifted, not primary-colour Monopoly. */
+const GROUP_COLOR = [
+  0x6b4630, // 0 brown    — walnut
+  0x8fb6c9, // 1 lt blue  — powder
+  0xb4557f, // 2 pink     — dusty rose
+  0xd4802f, // 3 orange   — amber
+  0xb03b34, // 4 red      — lacquer red
+  0xe3c04a, // 5 yellow   — brass yellow
+  0x2f6d4f, // 6 green    — bottle green
+  0x2f4a7a, // 7 dk blue  — midnight
+];
+
+const std = (color, roughness = 0.9, metalness = 0) =>
+  new THREE.MeshStandardMaterial({ color, roughness, metalness });
+
+const MAT = {
+  slab:    std(DECO.slab, 0.75),
+  felt:    std(DECO.felt, 0.98),
+  tile:    std(DECO.card, 0.94),
+  special: std(DECO.cardWarm, 0.94),
+  corner:  std(DECO.corner, 0.94),
+  rail:    std(DECO.lacquer, 0.55, 0.35),
+  util:    std(DECO.brass, 0.45, 0.55),
+};
+
+const bandMats = GROUP_COLOR.map(c => std(c, 0.82));
+
+const BOX = new THREE.BoxGeometry(1, 1, 1);
+BOX.translate(0, 0.5, 0);   // pivot at the base, so scale.y == height
+
+const root = new THREE.Group();
+scene.add(root);
+
+// Board slab — dark rim, so the cream tiles read as printed card sitting in a box.
+const slabSize = HALF * 2;
+const slab = new THREE.Mesh(BOX, MAT.slab);
+slab.scale.set(slabSize, 0.12, slabSize);
+slab.position.y = -0.12;
+slab.receiveShadow = true;
+root.add(slab);
+
+// --- Centre ----------------------------------------------------------------
+// The banker's stage. Drawn to a canvas texture so we can iterate on the
+// diagonal wordmark without touching geometry.
+const inner = HALF - DEPTH;
+
+/** Paints the centre panel: two diagonal bands, wordmark across them. */
+function centreTexture(variant) {
+  const S = 1024;
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d');
+
+  const CARD = '#e6dcc8';
+  g.fillStyle = CARD;
+  g.fillRect(0, 0, S, S);
+
+  if (variant !== 'plain') {
+    // Two corner wedges on the leading diagonal, echoing a classic board.
+    const wedge = variant === 'bold' ? 0.62 : 0.45;
+    g.fillStyle = variant === 'bold' ? '#b03b34' : '#d9cdb4';
+    g.beginPath(); g.moveTo(0, 0); g.lineTo(S * wedge, 0); g.lineTo(0, S * wedge); g.closePath(); g.fill();
+    g.fillStyle = variant === 'bold' ? '#2f4a7a' : '#d9cdb4';
+    g.beginPath(); g.moveTo(S, S); g.lineTo(S - S * wedge, S); g.lineTo(S, S - S * wedge); g.closePath(); g.fill();
+  }
+
+  // Wordmark on the diagonal. Sized to fit the run available along that
+  // diagonal (S*√2) with margin, so it never bleeds past the panel edges.
+  const WORD = 'SOLOTYCOON';
+  const runway = S * Math.SQRT2 * 0.62;
+  g.save();
+  g.translate(S / 2, S / 2);
+  g.rotate(-Math.PI / 4);
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillStyle = '#2b2724';
+  g.letterSpacing = `${Math.round(S * 0.012)}px`;
+
+  // Shrink to fit rather than trusting a hand-picked size.
+  let px = Math.round(S * 0.13);
+  do {
+    g.font = `700 ${px}px Georgia, "Times New Roman", serif`;
+    if (g.measureText(WORD).width <= runway) break;
+    px -= 4;
+  } while (px > 12);
+
+  g.fillText(WORD, 0, 0);
+  const half = Math.min(g.measureText(WORD).width, runway) / 2;
+  g.strokeStyle = '#2b2724';
+  g.lineWidth = S * 0.005;
+  g.beginPath();
+  g.moveTo(-half, px * 0.72);
+  g.lineTo(half, px * 0.72);
+  g.stroke();
+  g.restore();
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  return tex;
+}
+
+const centreMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95 });
+const centre = new THREE.Mesh(BOX, centreMat);
+centre.scale.set(inner * 2, 0.02, inner * 2);
+centre.position.y = -0.004;
+centre.receiveShadow = true;
+root.add(centre);
+
+function setCentre(variant) {
+  if (centreMat.map) centreMat.map.dispose();
+  centreMat.map = centreTexture(variant);
+  centreMat.needsUpdate = true;
+}
+setCentre('plain');
+
+const state = { mode: 'persp', tilt: 40, spin: 45, hs: 1, vp: 'desk' };
+
+/** Tower footprint scale. Settled at 0.75 — thinner reads as a spike, wider
+ *  loses the Deco proportion. Baked in rather than exposed as a control. */
+const TOWER_GIRTH = 0.75;
+
+const buildings = [];   // scaled live by the height slider
+const tileFaces = [];   // pickable tile tops, for tap-to-inspect
+const heroSlots = [];   // where the hero towers sit, so they can be rebuilt
+const devSlots = [];    // per-property lane for houses / the motel
+
+// --- Hero: Art Deco setback tower ------------------------------------------
+// The silhouette exists because of NYC's 1916 zoning law: towers had to step
+// back as they rose so light reached the street. That stepping *is* the
+// American shorthand — a plain box reads as anywhere, this reads as Manhattan.
+//
+// Built from boxes on purpose. At board scale the silhouette and the vertical
+// piers do all the work; nothing here needs a modelled mesh.
+// Shared building palette. Deliberately small — every distinct material is a
+// shader compile at load, and on Android that cost is not hidden by the
+// parallel-compile extension. Eight materials for the whole board.
+const MAT_STONE = std(DECO.limestone, 0.92);
+const MAT_STONE_DK = std(0xd6c8ac, 0.92);   // recessed window bays
+const MAT_BRASS = std(DECO.brass, 0.4, 0.6);
+
+// Faintly green-cast stone for the green group. Deliberately close to the
+// limestone — enough to identify the set at a glance, nowhere near the
+// saturated green that made the houses look like a children's toy.
+const MAT_STONE_GREEN = std(0xd6dccb, 0.92);
+const MAT_STONE_GREEN_DK = std(0xc2cab4, 0.92);
+
+// Same idea for the yellow group — a warm sandstone cast, barely off limestone.
+const MAT_STONE_YELLOW = std(0xe4dcc0, 0.92);
+const MAT_STONE_YELLOW_DK = std(0xd2c7a4, 0.92);
+
+// Red group. A red-tinted stone slides into pink or terracotta very quickly —
+// the "too direct, childish" failure — so the stone stays a warm brick-grey and
+// the red arrives as the CORNICE colour instead of brass. Accent, not paint.
+const MAT_STONE_RED = std(0xdcc9c0, 0.92);
+const MAT_STONE_RED_DK = std(0xc7ada3, 0.92);
+const MAT_TRIM_RED = std(0x9e4034, 0.6, 0.15);
+
+// Orange group. Warm ochre stone, and a stepped-pyramid roof rather than a
+// flat cap — red and yellow were both flat-topped, so orange needed a shape
+// change, not a third tint.
+const MAT_STONE_ORANGE = std(0xe6d3b6, 0.92);
+const MAT_STONE_ORANGE_DK = std(0xd0b891, 0.92);
+const MAT_TRIM_ORANGE = std(0xb87333, 0.5, 0.35);   // copper
+
+// Pink group. Pale rose-grey stone with a slate roof — the first PITCHED
+// roofline on the board, which is what marks this rank as older, lower-rise
+// stock rather than another flat-topped block in a new colour.
+const MAT_STONE_PINK = std(0xe0d0cf, 0.92);
+const MAT_STONE_PINK_DK = std(0xc9b4b6, 0.92);
+const MAT_TRIM_PINK = std(0x7d6870, 0.7);           // slate
+
+// The bottom two ranks. These lose the setback entirely and become single
+// low blocks — light blue keeps a thin parapet, brown has no trim at all.
+// Bottoming the ladder out matters: the cheap tiles should look plain, not
+// like a shorter version of an expensive one.
+const MAT_STONE_LTBLUE = std(0xd8dfe4, 0.92);
+const MAT_STONE_LTBLUE_DK = std(0xbcc7cf, 0.92);
+const MAT_TRIM_LTBLUE = std(0x8b9aa5, 0.75);        // zinc
+
+const MAT_STONE_BROWN = std(0xd8cdbd, 0.93);
+const MAT_STONE_BROWN_DK = std(0xbfb09b, 0.93);
+
+/**
+ * Per-colour-group tower config. Groups get the SAME tower, ranked by setback
+ * count and a stone tint — never a different design. A colour group is a set:
+ * its members are bought together and should look like siblings.
+ *   7 dark blue — 4 steps, spire, plain limestone (the landmarks)
+ *   6 green     — 3 steps, spire, faint green cast
+ *   5 yellow    — 2 steps, NO spire, warm sandstone cast
+ *   4 red       — 2 steps, NO spire, brick-grey stone, RED cornices
+ *   3 orange    — 2 steps, ZIGGURAT roof, ochre stone, copper trim
+ *   2 pink      — 1 step, GABLE roof, rose-grey stone, slate trim
+ *   1 lt blue   — 1 step, flat + thin parapet, pale blue-grey stone, zinc
+ *   0 brown     — 1 step, NO trim at all, plain warm stone (the bottom)
+ * Losing the spire at yellow is deliberate: the ladder should read as shape,
+ * not only as height. From red down, the trim colour carries the group instead
+ * of the stone tint. Remaining groups are added a tier at a time.
+ */
+const TOWER_GROUPS = {
+  7: {},
+  6: { steps: 3, stone: MAT_STONE_GREEN, stoneDk: MAT_STONE_GREEN_DK },
+  5: { steps: 2, spire: false, stone: MAT_STONE_YELLOW, stoneDk: MAT_STONE_YELLOW_DK },
+  4: { steps: 2, spire: false, stone: MAT_STONE_RED, stoneDk: MAT_STONE_RED_DK,
+       trim: MAT_TRIM_RED },
+  3: { steps: 2, ziggurat: true, stone: MAT_STONE_ORANGE, stoneDk: MAT_STONE_ORANGE_DK,
+       trim: MAT_TRIM_ORANGE },
+  2: { steps: 1, gable: true, stone: MAT_STONE_PINK, stoneDk: MAT_STONE_PINK_DK,
+       trim: MAT_TRIM_PINK },
+  1: { steps: 1, parapet: true, stone: MAT_STONE_LTBLUE, stoneDk: MAT_STONE_LTBLUE_DK,
+       trim: MAT_TRIM_LTBLUE },
+  0: { steps: 1, parapet: false, trim: null,
+       stone: MAT_STONE_BROWN, stoneDk: MAT_STONE_BROWN_DK },
+};
+// Brick / terracotta / wood / glass deliberately removed — the massing set is
+// stone and brass only. Literal material colours are what made the first pass
+// read as a children's board game.
+
+/**
+ * @param {number} w  footprint width
+ * @param {number} d  footprint depth
+ * @param {number} h  total height, base to spire tip
+ * @returns {THREE.Group} tower with its pivot at the base centre
+ */
+function decoTower(w, d, h, opts = {}) {
+  const g = new THREE.Group();
+
+  const add = (mat, sx, sy, sz, x, y, z) => {
+    const m = new THREE.Mesh(BOX, mat);
+    m.scale.set(sx, sy, sz);
+    m.position.set(x, y, z);
+    m.castShadow = true;
+    m.receiveShadow = true;
+    g.add(m);
+    return m;
+  };
+
+  // Setbacks, each narrower and shorter than the one below. `steps` is the tier
+  // count: four for the dark blues, three for the greens, and so on down — one
+  // fewer step per rank is what separates the groups without a new design.
+  // `tint` optionally swaps the stone for a faintly coloured variant so a group
+  // is identifiable from the building, not only from the tile's colour band.
+  const gr = TOWER_GIRTH;
+  const steps = opts.steps ?? 4;
+  const stone = opts.stone ?? MAT_STONE;
+  const stoneDk = opts.stoneDk ?? MAT_STONE_DK;
+  // Cornice/crown metal. Swapping this is a stronger group cue than tinting the
+  // stone, and it keeps the tint subtle enough to stay out of toy territory.
+  // `trim: null` is meaningful — it means NO metal, which is how the cheapest
+  // rank reads as the bottom. So only fall back to brass when trim is absent.
+  const trim = 'trim' in opts ? opts.trim : MAT_BRASS;
+
+  const SHAPE = [
+    { s: 1.00, f: 0.42 },
+    { s: 0.78, f: 0.26 },
+    { s: 0.58, f: 0.17 },
+    { s: 0.40, f: 0.10 },
+  ];
+  const tiers = SHAPE.slice(0, steps);
+  // Re-normalise so a three-step tower still reaches its full height.
+  const span = tiers.reduce((a, t) => a + t.f, 0);
+
+  let y = 0;
+  for (const { s, f } of tiers) {
+    const th = h * (f / span) * 0.86;   // leave headroom for crown + spire
+    const sc = s * gr;
+    add(stone, w * sc, th, d * sc, 0, y, 0);
+
+    // Recessed window bays: a slightly darker slab inset on each long face,
+    // which is what gives the stone its vertical striping at a glance.
+    const bay = th * 0.82;
+    add(stoneDk, w * sc * 0.62, bay, d * sc + 0.012, 0, y + th * 0.09, 0);
+    add(stoneDk, w * sc + 0.012, bay, d * sc * 0.62, 0, y + th * 0.09, 0);
+
+    // Cornice capping each setback. The cheapest rank passes trim:null and
+    // gets none — no metal anywhere is what makes it read as the bottom.
+    if (trim) add(trim, w * sc * 1.06, h * 0.012, d * sc * 1.06, 0, y + th, 0);
+    y += th;
+  }
+
+  // Crown, sized off the topmost tier so a shorter tower gets a crown that
+  // fits it rather than one built for a four-step silhouette. The spire is
+  // what marks the top ranks — lower groups get a flat cap instead, so the
+  // price ladder reads as SHAPE and not only as height.
+  const topS = tiers[tiers.length - 1].s * gr;
+  if (opts.parapet !== undefined) {
+    // Bottom ranks: no crown at all. A thin parapet lip, or on the very
+    // cheapest tile nothing — the plainness IS the rank.
+    if (opts.parapet) {
+      add(trim, w * topS * 1.05, h * 0.02, d * topS * 1.05, 0, y, 0);
+    }
+
+  } else if (opts.gable) {
+    // Pitched roof, stepped from four narrowing slabs so it reads as a slope
+    // at board scale. The first sloped roofline on the board — everything
+    // above this rank is flat, stepped, or spired, so a peak reads as older
+    // and lower-rise without needing height to say it.
+    const slabH = h * 0.035;
+    const spans = [1.02, 0.8, 0.55, 0.28];
+    spans.forEach((s, i) => {
+      add(stone, w * topS * s, slabH, d * topS * 1.02, 0, y + slabH * i, 0);
+    });
+    add(trim, w * topS * 1.06, h * 0.014, d * topS * 1.06, 0, y, 0);   // eave line
+
+  } else if (opts.ziggurat) {
+    // Stepped pyramid roof: three quick stone steps instead of a metal cap.
+    // A different SILHOUETTE, not another tint — two groups that differ only
+    // by colour read as the same building twice.
+    const capH = h * 0.055;
+    for (const [scale, i] of [[0.82, 0], [0.58, 1], [0.34, 2]]) {
+      add(stone, w * topS * scale, capH, d * topS * scale, 0, y + capH * i, 0);
+    }
+    add(trim, w * topS * 0.34 * 1.1, h * 0.014, d * topS * 0.34 * 1.1, 0, y + capH * 3, 0);
+  } else {
+    add(trim, w * topS * 0.65, h * 0.05, d * topS * 0.65, 0, y, 0);
+    if (opts.spire ?? true) {
+      y += h * 0.05;
+      add(trim, w * topS * 0.18, h * 0.09, d * topS * 0.18, 0, y, 0);
+    }
+  }
+
+  return g;
+}
+
+// --- The massing set -------------------------------------------------------
+// Eight volumes, one family. Near-monochrome stone; brass appears only from
+// rung 3 and only as a thin band. No windows, no doors — at ~40px a building
+// gets three readable bits: height, what the top does, one vertical rhythm.
+//
+// The progression is the design. Each rung changes exactly one thing:
+//   0 brown    lowest, sloped cap
+//   1 lt blue  broader, sloped cap
+//   2 pink     roofs go FLAT
+//   3 orange   first brass — a thin cornice line
+//   4 red      heavier base, deeper cornice
+//   5 yellow   first SETBACK
+//   6 green    two setbacks, flat cap
+//   7 dk blue  four setbacks, crown, spire — the landmark
+
+/** Shared box-adder. Pivot at base, shadows on. */
+function grouper() {
+  const g = new THREE.Group();
+  const add = (mat, sx, sy, sz, x, y, z) => {
+    const m = new THREE.Mesh(BOX, mat);
+    m.scale.set(sx, sy, sz);
+    m.position.set(x, y, z);
+    m.castShadow = true; m.receiveShadow = true;
+    g.add(m); return m;
+  };
+  return { g, add };
+}
+
+/** Rung 0 — brown. The quiet floor of the set. Stone only. */
+function massBrown(w, d, h) {
+  const { g, add } = grouper();
+  const baseH = h * 0.7, capH = h - baseH;
+  add(MAT_STONE, w, baseH, d, 0, 0, 0);                                  // base mass
+  add(MAT_STONE, w * 0.72, capH * 0.55, d * 0.72, 0, baseH, 0);          // cap step
+  add(MAT_STONE, w * 0.4, capH * 0.5, d * 0.4, 0, baseH + capH * 0.5, 0); // cap crest
+  return g;
+}
+
+/** Rung 1 — light blue. Same idea, broader, a hint of plinth. Stone only. */
+function massLightBlue(w, d, h) {
+  const { g, add } = grouper();
+  const plinthH = h * 0.05, baseH = h * 0.62;
+  add(MAT_STONE_DK, w * 0.98, plinthH, d * 0.98, 0, 0, 0);               // plinth
+  add(MAT_STONE, w, baseH, d, 0, plinthH, 0);                            // base mass
+
+  const cap1H = h * 0.2, cap1Y = plinthH + baseH;
+  add(MAT_STONE, w * 0.82, cap1H, d * 0.82, 0, cap1Y, 0);                // cap step
+  const cap2Y = cap1Y + cap1H, cap2H = h - cap2Y - h * 0.06;
+  add(MAT_STONE, w * 0.56, cap2H, d * 0.56, 0, cap2Y, 0);                // cap step
+  add(MAT_STONE, w * 0.34, h - (cap2Y + cap2H), d * 0.34, 0, cap2Y + cap2H, 0); // crest
+  return g;
+}
+
+/** Rung 2 — pink. The pivot: roofs go flat. First vertical rhythm. */
+function massPink(w, d, h) {
+  const { g, add } = grouper();
+  const bw = w * 0.72, bd = d * 0.72;
+  add(MAT_STONE, bw, h, bd, 0, 0, 0);                                    // flat volume
+
+  const gi = 0.012;
+  for (const gx of [-bw * 0.22, 0, bw * 0.22])
+    add(MAT_STONE_DK, bw * 0.05, h * 0.86, gi, gx, h * 0.07, bd / 2 - gi / 2); // groove
+  return g;
+}
+
+/** Rung 3 — orange. First metal on the board: a thin brass cornice line. */
+function massOrange(w, d, h) {
+  const { g, add } = grouper();
+  const bodyH = h * 0.9, gd = d * 0.03;
+  add(MAT_STONE, w, bodyH, d, 0, 0, 0);                                  // flat volume
+
+  for (const gx of [-w * 0.26, 0, w * 0.26])
+    add(MAT_STONE_DK, w * 0.08, bodyH * 0.86, gd, gx, bodyH * 0.07, d * 0.5 - gd * 0.5); // groove
+
+  const cH = h * 0.02;
+  add(MAT_BRASS, w * 1.06, cH, d * 1.06, 0, bodyH - cH, 0);              // brass cornice
+  return g;
+}
+
+/** Rung 4 — red. Heavier base, deeper cornice. Last unbroken volume. */
+function massRed(w, d, h) {
+  const { g, add } = grouper();
+  const plinthH = h * 0.16, cornice = h * 0.035;
+  const shaftH = h - plinthH - cornice;
+
+  add(MAT_STONE, w * 1.1, plinthH, d * 1.1, 0, 0, 0);                    // plinth
+  add(MAT_STONE, w, shaftH, d, 0, plinthH, 0);                           // shaft
+
+  for (let i = 0; i < 3; i++) {
+    const t = (i + 1) / 4 - 0.5;
+    add(MAT_STONE_DK, w * 0.05, shaftH * 0.94, d * 0.02,
+        w * t, plinthH + shaftH * 0.03, d * 0.51);                       // groove
+  }
+  add(MAT_BRASS, w * 1.06, cornice, d * 1.06, 0, plinthH + shaftH, 0);   // brass cornice
+  return g;
+}
+
+/** Rung 5 — yellow. The first setback. */
+function massYellow(w, d, h) {
+  const { g, add } = grouper();
+  const baseH = h * 0.65, upperH = h - baseH;
+  const uw = w * 0.65, ud = d * 0.65;
+
+  add(MAT_STONE, w, baseH, d, 0, 0, 0);                                  // base mass
+
+  const gi = d * 0.02;
+  for (let i = 0; i < 3; i++) {
+    const x = -w / 2 + ((i + 1) / 4) * w;
+    add(MAT_STONE_DK, w * 0.05, baseH * 0.94, gi, x, baseH * 0.03, d / 2 - gi / 2); // groove
+  }
+
+  const bandH = h * 0.03;
+  add(MAT_BRASS, w * 1.06, bandH, d * 1.06, 0, baseH - bandH, 0);        // setback band
+  add(MAT_STONE, uw, upperH, ud, 0, baseH, 0);                           // setback mass
+  const capH = h * 0.025;
+  add(MAT_BRASS, uw * 0.9, capH, ud * 0.9, 0, baseH + upperH - capH, 0); // brass cap
+  return g;
+}
+
+/** Rung 6 — green. Two setbacks, flat cap. No crown: stays below the landmark. */
+function massGreen(w, d, h) {
+  const { g, add } = grouper();
+  const hBase = h * 0.46, hMid = h * 0.34, hTop = h * 0.2;
+  const wMid = w * 0.72, dMid = d * 0.72;
+  const wTop = w * 0.5, dTop = d * 0.5;
+  const yMid = hBase, yTop = hBase + hMid;
+
+  add(MAT_STONE, w, hBase, d, 0, 0, 0);                                  // base mass
+  const gw = w * 0.03;
+  for (let i = 0; i < 5; i++) {
+    const gx = -w / 2 + ((i + 1) / 6) * w;
+    add(MAT_STONE_DK, gw, hBase * 0.94, gw, gx, hBase * 0.03, d * 0.5);  // groove
+  }
+  add(MAT_BRASS, w * 1.02, hBase * 0.045, d * 1.02, 0, yMid - hBase * 0.045, 0); // band
+
+  add(MAT_STONE, wMid, hMid, dMid, 0, yMid, 0);                          // middle mass
+  for (let i = 0; i < 3; i++) {
+    const gx = -wMid / 2 + ((i + 1) / 4) * wMid;
+    add(MAT_STONE_DK, wMid * 0.03, hMid * 0.9, gw, gx, yMid + hMid * 0.05, dMid * 0.5); // groove
+  }
+  add(MAT_BRASS, wMid * 1.03, hMid * 0.05, dMid * 1.03, 0, yTop - hMid * 0.05, 0); // band
+
+  add(MAT_STONE, wTop, hTop, dTop, 0, yTop, 0);                          // top mass
+  add(MAT_BRASS, wTop * 1.05, hTop * 0.08, dTop * 1.05, 0, yTop + hTop, 0); // flat cap
+  return g;
+}
+
+/** Colour group → builder. Index matches `group` in BOARD. */
+// --- Special tiles ---------------------------------------------------------
+// These carry the board's meaning. A player who has never seen Monopoly should
+// look at a tile and know what it is. Recognition beats subtlety here — the
+// bars, not the architecture, are what say "jail".
+
+const MAT_BAR = std(0x2e2a26, 0.5, 0.4);    // dark iron
+const MAT_WATER = std(0x3f7f96, 0.6);       // water blue
+
+/**
+ * Flat corner markings, painted ONTO the tile. All four corners share one
+ * treatment: a bold symbol with its label beneath, rotated so every one reads
+ * upright from the default camera.
+ *
+ * Note the board orbits freely, so nothing can face the viewer at *every*
+ * angle — what matters is that the four corners agree with each other.
+ * @param {'go'|'parking'|'jail'|'gotojail'} kind
+ * @param {number} spin  extra rotation so this corner reads upright
+ * @returns {THREE.CanvasTexture}
+ */
+function cornerMarkTexture(kind, spin = 0) {
+  const S = 512;
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d');
+
+  g.fillStyle = '#e0d4bd';           // matches MAT.corner
+  g.fillRect(0, 0, S, S);
+
+  g.save();
+  g.translate(S / 2, S / 2);
+  g.rotate(-Math.PI / 4 + spin);
+
+  // The marking is drawn rotated 45°, so the usable width at any distance from
+  // centre is the *inscribed* diamond, not the full square. Shrink the label
+  // until it fits that, otherwise long words like FREE PARKING run off the tile.
+  const label = (text, size = 0.115) => {
+    const y = S * 0.26;
+    const available = (S * Math.SQRT2 - Math.abs(y) * 2) * 0.78;
+    g.fillStyle = '#2b2724';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.letterSpacing = `${Math.round(S * 0.018)}px`;
+
+    let px = Math.round(S * size);
+    do {
+      g.font = `700 ${px}px Georgia, serif`;
+      if (g.measureText(text).width <= available) break;
+      px -= 3;
+    } while (px > 14);
+
+    g.fillText(text, 0, y);
+  };
+
+  if (kind === 'go') {
+    // Arrow points along the direction of travel. Movement runs clockwise,
+    // which on the bottom edge is toward -X — i.e. LEFT on screen.
+    g.fillStyle = '#b03b34';
+    const aw = S * 0.62, ah = S * 0.3;
+    g.beginPath();
+    g.moveTo(aw / 2, -ah * 0.3);
+    g.lineTo(-aw * 0.14, -ah * 0.3);
+    g.lineTo(-aw * 0.14, -ah * 0.8);
+    g.lineTo(-aw / 2, 0);
+    g.lineTo(-aw * 0.14, ah * 0.8);
+    g.lineTo(-aw * 0.14, ah * 0.3);
+    g.lineTo(aw / 2, ah * 0.3);
+    g.closePath();
+    g.fill();
+    label('GO', 0.17);
+
+  } else if (kind === 'parking') {
+    // Plan-view car, large enough to read at board scale.
+    const bw = S * 0.6, bh = S * 0.3;
+    g.fillStyle = '#2e2a26';
+    for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
+      g.fillRect(sx * bw * 0.28 - S * 0.045, sy * bh * 0.58 - S * 0.038, S * 0.09, S * 0.076);
+    }
+    g.fillStyle = '#2f6d4f';
+    g.beginPath(); g.roundRect(-bw / 2, -bh / 2, bw, bh, S * 0.045); g.fill();
+    g.fillStyle = '#dce8e2';
+    g.beginPath(); g.roundRect(-bw * 0.14, -bh * 0.3, bw * 0.4, bh * 0.6, S * 0.022); g.fill();
+    label('FREE PARKING');
+
+  } else {
+    // Both jail corners carry the same 3D bars object, so the tile itself needs
+    // only the label — anything drawn here would sit under the bars as clutter.
+    label(kind === 'gotojail' ? 'GO TO JAIL' : 'JAIL', 0.115);
+  }
+  g.restore();
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  return tex;
+}
+
+
+/**
+ * Flat markings for the eight card and tax tiles. These sit on narrow side
+ * tiles and must not compete with the skyline, so they stay painted — a bold
+ * symbol with a small label, nothing standing up off the board.
+ * @param {'chance'|'chest'|'incometax'|'luxurytax'} kind
+ * @param {number} spin  rotation so the tile reads upright from its own edge
+ * @returns {THREE.CanvasTexture}
+ */
+function tileMarkTexture(kind, spin = 0, text = '', price = 0) {
+  const S = 256;
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d');
+
+  // Property tiles are a shade lighter than the card/tax tiles, so the painted
+  // background has to match whichever kind this is or the tile reads as a patch.
+  g.fillStyle = kind === 'property' ? '#f2ece0' : '#e9e0cf';
+  g.fillRect(0, 0, S, S);
+
+  g.save();
+  g.translate(S / 2, S / 2);
+  g.rotate(spin);
+
+  // Every side tile puts its name in the same place — the card tiles set the
+  // pattern and the object tiles follow it, so the whole edge reads as one row.
+  const label = (text, size, y = S * 0.3) => {
+    g.fillStyle = '#2b2724';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.letterSpacing = `${Math.round(S * 0.012)}px`;
+    let px = Math.round(S * size);
+    do {
+      g.font = `700 ${px}px Georgia, serif`;
+      if (g.measureText(text).width <= S * 0.9) break;
+      px -= 2;
+    } while (px > 8);
+    g.fillText(text, 0, y);
+
+    // Price sits centred just below the name, at ~60% of its size. Values come
+    // from BOARD, which mirrors constants.rs — the board can never disagree
+    // with what the program actually charges.
+    if (price) {
+      g.fillStyle = '#4a443c';
+      g.letterSpacing = `${Math.round(S * 0.008)}px`;
+      g.font = `700 ${Math.max(13, Math.round(px * 0.8))}px Georgia, serif`;
+      g.fillText(`$${price}`, 0, y + px * 1.0);
+    }
+  };
+
+  if (kind === 'chance') {
+    // Big question mark — the single most readable symbol on the board.
+    g.fillStyle = '#b03b34';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.font = `700 ${Math.round(S * 0.62)}px Georgia, serif`;
+    g.fillText('?', 0, -S * 0.06);
+    label('CHANCE', 0.12);
+
+  } else if (kind === 'chest') {
+    // A closed chest: body, lid, brass clasp.
+    const bw = S * 0.56, bh = S * 0.3;
+    g.fillStyle = '#2f6d4f';
+    g.beginPath(); g.roundRect(-bw / 2, -bh * 0.35, bw, bh * 0.85, S * 0.03); g.fill();
+    g.fillStyle = '#3d8a64';
+    g.beginPath(); g.roundRect(-bw / 2, -bh * 0.72, bw, bh * 0.42, S * 0.03); g.fill();
+    g.fillStyle = '#c9a227';
+    g.fillRect(-S * 0.035, -bh * 0.55, S * 0.07, bh * 0.5);        // clasp
+    label('CHEST', 0.12);
+
+  } else if (kind === 'property') {
+    // Name only. The object that goes above it is still being designed.
+    label(text, 0.1);
+
+  } else if (kind === 'rail' || kind === 'electric' || kind === 'water') {
+    // These tiles already carry a 3D object — the train, the poles, the tower.
+    // The tile only needs the name, set toward the outer edge so the object
+    // stands clear of it.
+    label(kind === 'rail' ? 'RAILROAD'
+        : kind === 'electric' ? 'ELECTRIC CO.'
+        : 'WATER WORKS', 0.1);
+
+  } else {
+    // Tax: a coin stack for income, a gem for luxury.
+    if (kind === 'incometax') {
+      g.fillStyle = '#c9a227';
+      for (let i = 0; i < 4; i++) {
+        g.beginPath();
+        g.ellipse(0, -S * 0.02 - i * S * 0.055, S * 0.19, S * 0.055, 0, 0, Math.PI * 2);
+        g.fill();
+        g.strokeStyle = '#9e7d1c'; g.lineWidth = S * 0.008; g.stroke();
+      }
+      label('INCOME TAX', 0.1);
+    } else {
+      g.fillStyle = '#8fb6c9';
+      g.beginPath();
+      g.moveTo(0, -S * 0.24); g.lineTo(S * 0.2, -S * 0.06);
+      g.lineTo(0, S * 0.18); g.lineTo(-S * 0.2, -S * 0.06);
+      g.closePath(); g.fill();
+      g.strokeStyle = '#5d8ba1'; g.lineWidth = S * 0.012; g.stroke();
+      label('LUXURY TAX', 0.1);
+    }
+  }
+  g.restore();
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  return tex;
+}
+
+/**
+ * Jail (tile 10). Bars and nothing else — no walls, no roof, no figure.
+ * The one corner that gets a 3D object rather than a painted marking:
+ * a free-standing grille reads as "jail" instantly from any angle.
+ * @returns {THREE.Group} pivot at base centre
+ */
+function jailBlock(w, d, h) {
+  const { g, add } = grouper();
+
+  const barW = w * 0.045;
+  const span = w * 0.9;
+  const bars = 6;
+
+  for (let i = 0; i < bars; i++) {
+    const t = (i + 0.5) / bars;
+    add(MAT_BAR, barW, h, barW, -span / 2 + t * span, 0, 0);   // vertical bar
+  }
+  // Top and bottom rails tie them into a grille rather than loose posts.
+  add(MAT_BAR, span + barW, barW, barW, 0, h - barW, 0);       // top rail
+  add(MAT_BAR, span + barW, barW, barW, 0, h * 0.08, 0);       // bottom rail
+
+  return g;
+}
+
+/**
+ * Railroad (tiles 5, 15, 25, 35). A locomotive, side-on. No station, no track
+ * bed — the train alone is the read. All four tiles use this: sameness is what
+ * makes them register as a set.
+ * @returns {THREE.Group} pivot at base centre
+ */
+function trainEngine(w, d, h) {
+  const { g, add } = grouper();
+
+  // A locomotive reads as LONG and LOW: a slim barrel roughly 3× its own
+  // height, a small cab at the back, a stack near the front. The first attempt
+  // filled the tile depth and came out a cube, which read as nothing.
+  // Proportion is driven by LENGTH, not by the tile's height budget. Deriving
+  // height from `h` made the engine as tall as it was long — a cube, which
+  // reads as nothing. A locomotive wants roughly 3:1 length-to-height.
+  const len = w * 1.25;                  // slight overhang along the edge is fine
+  const H = Math.min(h, len * 0.34);     // cap total height at ~1/3 the length
+  const barrelD = d * 0.34;              // slim keeps it train-shaped
+  const wheelH = H * 0.16;
+  const barrelH = H * 0.36;
+  const barrelY = wheelH;
+
+  // Barrel — long, low, front 70% of the engine.
+  add(MAT_BAR, len * 0.66, barrelH, barrelD, -len * 0.15, barrelY, 0);
+  // Smokebox front, slightly fatter.
+  add(MAT_BAR, len * 0.07, barrelH * 1.12, barrelD * 1.12, -len * 0.45, barrelY, 0);
+
+  // Cab at the back — the only tall part.
+  const cabH = barrelH * 1.45;
+  add(MAT_BAR, len * 0.26, cabH, barrelD * 1.25, len * 0.32, barrelY, 0);
+  add(MAT_STONE_DK, len * 0.3, H * 0.06, barrelD * 1.45, len * 0.32, barrelY + cabH, 0); // roof
+
+  // Stack near the front — the single silhouette cue that says "steam engine".
+  const stackH = H * 0.34;
+  add(MAT_BAR, len * 0.07, stackH, barrelD * 0.5, -len * 0.37, barrelY + barrelH, 0);
+  add(MAT_BRASS, len * 0.1, H * 0.05, barrelD * 0.66, -len * 0.37, barrelY + barrelH + stackH, 0);
+  // Steam dome, a smaller bump midway back.
+  add(MAT_BRASS, len * 0.06, H * 0.07, barrelD * 0.5, -len * 0.08, barrelY + barrelH, 0);
+
+  // Running board — the ledge the wheels hang below.
+  add(MAT_STONE_DK, len * 0.94, H * 0.05, barrelD * 1.5, -len * 0.02, wheelH, 0);
+
+  // Wheels: big drivers under the cab, small leading wheels at the front.
+  for (const x of [0.12, 0.3]) {
+    add(MAT_BRASS, len * 0.1, wheelH * 1.9, barrelD * 1.6, len * x, 0, 0);
+  }
+  for (const x of [-0.4, -0.26]) {
+    add(MAT_BRASS, len * 0.06, wheelH * 1.2, barrelD * 1.6, len * x, 0, 0);
+  }
+
+  // Cowcatcher — stepped wedge off the nose.
+  add(MAT_BAR, len * 0.05, wheelH * 1.5, barrelD * 1.2, -len * 0.5, 0, 0);
+  add(MAT_BAR, len * 0.04, wheelH * 0.9, barrelD * 0.9, -len * 0.54, 0, 0);
+
+  return g;
+}
+
+/**
+ * Water Works (tile 28). A tank on legs — the water-tower silhouette everyone
+ * knows. A recoloured power pole said nothing; the shape has to change.
+ * @returns {THREE.Group} pivot at base centre
+ */
+function waterTower(w, d, h) {
+  const { g, add } = grouper();
+
+  // Narrowed 25% — the tank was reading too wide and heavy for its tile.
+  w *= 0.75;
+  d *= 0.75;
+
+  const legH = h * 0.46;
+  const legW = w * 0.055;
+  const legX = w * 0.24, legZ = d * 0.24;
+
+  // Four splayed legs.
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    add(MAT_BAR, legW, legH, legW, sx * legX, 0, sz * legZ);
+  }
+  // Cross-bracing between the legs — reads as a trestle even when tiny.
+  add(MAT_BAR, legX * 2, legW * 0.8, legW * 0.8, 0, legH * 0.45, legZ);
+  add(MAT_BAR, legX * 2, legW * 0.8, legW * 0.8, 0, legH * 0.45, -legZ);
+
+  // Tank: a wide drum, slightly tapered at the base.
+  const tankH = h * 0.4;
+  const tankW = w * 0.78;
+  add(MAT_STONE_DK, tankW * 0.78, tankH * 0.14, tankW * 0.78, 0, legH, 0);   // skirt
+  add(MAT_WATER, tankW, tankH, tankW, 0, legH + tankH * 0.1, 0);             // tank
+  add(MAT_BRASS, tankW * 1.04, h * 0.022, tankW * 1.04, 0, legH + tankH * 0.42, 0); // band
+
+  // Conical-ish roof, two stepped boxes, plus a finial.
+  const roofY = legH + tankH * 1.1;
+  add(MAT_STONE_DK, tankW * 0.92, h * 0.05, tankW * 0.92, 0, roofY, 0);
+  add(MAT_STONE_DK, tankW * 0.55, h * 0.05, tankW * 0.55, 0, roofY + h * 0.05, 0);
+  add(MAT_BRASS, legW, h * 0.05, legW, 0, roofY + h * 0.1, 0);
+
+  return g;
+}
+
+/**
+ * Electric Company (tile 12). Two poles carrying a wire — the silhouette
+ * everyone reads as "power line".
+ * @returns {THREE.Group} pivot at base centre
+ */
+function utilityPole(w, d, h) {
+  const { g, add } = grouper();
+  const accent = MAT_BRASS;
+
+  const poleW = w * 0.075;
+  const poleX = w * 0.42;   // pushed out toward the tile edges — the span is
+                            // what makes it read as a power line, not a pair
+                            // of posts standing next to each other
+  const poleH = h * 0.88;
+
+  for (const sx of [-1, 1]) {
+    const x = sx * poleX;
+    add(MAT_BAR, poleW, poleH, poleW, x, 0, 0);                       // pole
+    // Cross-arm near the top, plus two small insulators sitting on it.
+    add(accent, w * 0.34, h * 0.045, poleW * 0.9, x, poleH * 0.82, 0);
+    add(accent, poleW * 0.8, h * 0.05, poleW * 0.8, x - w * 0.11, poleH * 0.86, 0);
+    add(accent, poleW * 0.8, h * 0.05, poleW * 0.8, x + w * 0.11, poleH * 0.86, 0);
+    add(MAT_BAR, poleW * 1.6, h * 0.03, poleW * 1.6, x, 0, 0);        // footing
+  }
+
+  // The wire: a thin bar spanning the poles, with a slight droop suggested by
+  // a second, lower segment in the middle.
+  const wireY = poleH * 0.9;
+  const wireT = h * 0.018;
+  add(MAT_BAR, poleX * 0.9, wireT, wireT, -poleX * 0.55, wireY, 0);
+  add(MAT_BAR, poleX * 0.9, wireT, wireT,  poleX * 0.55, wireY, 0);
+  add(MAT_BAR, poleX * 1.1, wireT, wireT, 0, wireY - h * 0.035, 0);   // sag
+  return g;
+}
+
+// --- Player figures --------------------------------------------------------
+// Four players, each a simple upright human in their own colour. Deliberately
+// breaks the board's near-monochrome rule: during play you need to find your
+// own piece instantly, so colour here is information, not decoration.
+//
+// Kept chess-piece simple — no face, no hands. At board scale an upright
+// silhouette plus one strong colour is all that survives, and a figure that
+// stands up is far more visible than any object lying on the tile.
+
+const PLAYER_COLORS = [0xc4453a, 0x2f6d9e, 0xd9a12c, 0x3f8a5c];   // red, blue, gold, green
+const MAT_PLAYER = PLAYER_COLORS.map(c => std(c, 0.72));
+const MAT_PLAYER_DK = PLAYER_COLORS.map(c => std(
+  new THREE.Color(c).multiplyScalar(0.72).getHex(), 0.72));
+const MAT_SKIN = std(0xe8c9a8, 0.8);
+
+/**
+ * One player figure. Pivot at the feet, so it sits directly on a tile.
+ * @param {number} seat  0-3, picks the colour
+ * @param {number} s     overall height
+ * @returns {THREE.Group}
+ */
+function playerFigure(seat, s) {
+  const { g, add } = grouper();
+  const body = MAT_PLAYER[seat % 4];
+  const dark = MAT_PLAYER_DK[seat % 4];
+
+  const legH = s * 0.3;
+  const torsoH = s * 0.36;
+  const headR = s * 0.17;
+
+  // Legs — two blocks, slightly apart, in the darker shade.
+  add(dark, s * 0.13, legH, s * 0.15, -s * 0.09, 0, 0);
+  add(dark, s * 0.13, legH, s * 0.15,  s * 0.09, 0, 0);
+
+  // Torso, tapering slightly at the shoulders.
+  add(body, s * 0.34, torsoH * 0.62, s * 0.2, 0, legH, 0);
+  add(body, s * 0.4, torsoH * 0.42, s * 0.22, 0, legH + torsoH * 0.6, 0);
+
+  // Arms, held close so the silhouette stays compact.
+  add(body, s * 0.08, torsoH * 0.68, s * 0.1, -s * 0.23, legH + torsoH * 0.16, 0);
+  add(body, s * 0.08, torsoH * 0.68, s * 0.1,  s * 0.23, legH + torsoH * 0.16, 0);
+
+  // Head + a small hat brim, which reads as "person" faster than a bare ball.
+  const headY = legH + torsoH;
+  add(MAT_SKIN, headR * 1.1, headR, headR * 1.1, 0, headY, 0);
+  add(dark, headR * 1.5, s * 0.03, headR * 1.5, 0, headY + headR, 0);
+  add(dark, headR * 0.9, s * 0.06, headR * 0.9, 0, headY + headR + s * 0.03, 0);
+
+  return g;
+}
+
+/**
+ * Name plate that always faces the camera, so it stays readable while the
+ * board is orbited. Drawn to a canvas and hung above the figure's head.
+ */
+function nameTag(text, colorHex, s) {
+  const W = 256, H = 80;
+  const c = document.createElement('canvas');
+  c.width = W; c.height = H;
+  const g = c.getContext('2d');
+
+  // The plate takes the player's own colour rather than carrying a coloured
+  // strip beside neutral text — one object, one colour, no bolted-on accent bar.
+  const hex = '#' + colorHex.toString(16).padStart(6, '0');
+  g.fillStyle = hex;
+  g.beginPath(); g.roundRect(6, 10, W - 12, H - 26, 13); g.fill();
+
+  g.fillStyle = '#ffffff';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  let px = 34;
+  do {
+    g.font = `700 ${px}px ui-sans-serif, system-ui, sans-serif`;
+    if (g.measureText(text).width <= W - 40) break;
+    px -= 2;
+  } while (px > 12);
+  g.fillText(text, W / 2, (H - 16) / 2 + 8);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false }));
+  sp.scale.set(s * 1.9, s * 0.59, 1);
+  return sp;
+}
+
+// --- Houses and hotels -----------------------------------------------------
+// The program stores `level` 0-4 = houses, 5 = hotel (see state.rs). Houses are
+// the classic gabled cottage; the hotel is a roadside motel — an L-shaped
+// single-storey block wrapping left → top → right around a forecourt, with a
+// sign out front. The L is what makes it read as a motel rather than a big house.
+
+/**
+ * One house — a small stone block with a stepped cap. Same material family as
+ * the buildings; it reads as development because there are several of them in
+ * a row, not because it's a different colour.
+ * @returns {THREE.Group} pivot at base centre
+ */
+function houseToken(s) {
+  const { g, add } = grouper();
+  const bodyH = s * 0.62;
+  add(MAT_STONE, s * 0.82, bodyH, s * 0.82, 0, 0, 0);                       // body
+  add(MAT_BRASS, s * 0.92, s * 0.07, s * 0.92, 0, bodyH, 0);                // cornice
+  add(MAT_STONE, s * 0.5, s * 0.16, s * 0.5, 0, bodyH + s * 0.07, 0);       // cap
+  return g;
+}
+
+/**
+ * The hotel — a long, low roadside block. The L-shape, doors and sign of a
+ * real motel all vanish at board scale, so this keeps only what survives:
+ * one wide mass, a brass roofline, and a low plinth. It reads as "one big
+ * building replaced four small ones", which is the whole job.
+ * @param {number} w  width available along the tile
+ * @param {number} d  depth available
+ * @param {number} h  height
+ * @returns {THREE.Group} pivot at base centre
+ */
+function motelToken(w, d, h) {
+  const { g, add } = grouper();
+
+  const plinthH = h * 0.12;
+  const bodyH = h * 0.62;
+  const bw = w * 0.9, bd = d * 0.66;
+
+  add(MAT_STONE_DK, bw * 1.04, plinthH, bd * 1.1, 0, 0, 0);                 // plinth
+  add(MAT_STONE, bw, bodyH, bd, 0, plinthH, 0);                             // main mass
+
+  // Shallow vertical grooves, echoing the buildings' rhythm.
+  const gd = bd * 0.03;
+  for (let i = 0; i < 5; i++) {
+    const x = -bw / 2 + ((i + 1) / 6) * bw;
+    add(MAT_STONE_DK, bw * 0.035, bodyH * 0.8, gd, x, plinthH + bodyH * 0.1, bd / 2 - gd / 2);
+  }
+
+  // Brass roofline — the one piece of metal, same jewellery logic as the towers.
+  add(MAT_BRASS, bw * 1.05, h * 0.05, bd * 1.05, 0, plinthH + bodyH, 0);
+  // Low set-back penthouse so the silhouette isn't a plain slab.
+  add(MAT_STONE, bw * 0.44, h * 0.18, bd * 0.7, 0, plinthH + bodyH + h * 0.05, 0);
+
+  return g;
+}
+
+const GROUP_BUILDER = [
+  massBrown,      // 0 brown
+  massLightBlue,  // 1 light blue
+  massPink,       // 2 pink
+  massOrange,     // 3 orange
+  massRed,        // 4 red
+  massYellow,     // 5 yellow
+  massGreen,      // 6 green
+  decoTower,      // 7 dark blue — the landmark
+];
+
+for (let i = 0; i < BOARD.length; i++) {
+  const [kind, name, price, group] = BOARD[i];
+  const T = tileTransform(i);
+  const horiz = T.side % 2 === 0;   // bottom/top edges run along X
+
+  // All four corners are painted onto the tile itself — flat markings, not
+  // objects. Each gets its own material because it carries a unique texture.
+  // The tile faces aren't rotated, so `spin` turns each marking a quarter turn
+  // per side; that's what keeps all four reading upright together.
+  // Both jail corners get a painted label under their 3D bars.
+  const markKind = kind === GO ? 'go' : kind === PARK ? 'parking'
+                 : kind === JAIL ? 'jail' : kind === GOTO ? 'gotojail' : null;
+  // Card and tax tiles are painted too, but they sit on narrow side tiles and
+  // read from the outer edge rather than the board diagonal.
+  const tileKind = kind === CHANCE ? 'chance' : kind === CHEST ? 'chest'
+                 : kind === TAX ? (i === 4 ? 'incometax' : 'luxurytax')
+                 : kind === RAIL ? 'rail'
+                 : kind === UTIL ? (i === 28 ? 'water' : 'electric')
+                 : kind === PROP ? 'property'
+                 : null;
+
+  let mat;
+  if (markKind) {
+    mat = new THREE.MeshStandardMaterial({
+      map: cornerMarkTexture(markKind, (T.side * Math.PI) / 2),
+      roughness: 0.94,
+    });
+  } else if (tileKind) {
+    // The tile face isn't rotated, so the texture carries the rotation: a
+    // quarter turn per side keeps every symbol upright from its own edge.
+    // Anything you can buy shows its price; tax tiles show the fee you pay.
+    // Chance and Chest have no fixed number, so they show none.
+    const shown = kind === CHANCE || kind === CHEST ? 0 : price;
+    mat = new THREE.MeshStandardMaterial({
+      map: tileMarkTexture(tileKind, (T.side * Math.PI) / 2, name, shown),
+      roughness: 0.94,
+    });
+  } else {
+    mat = T.isCorner ? MAT.corner : (kind === PROP ? MAT.tile : MAT.special);
+  }
+  const pad = 0.04;
+  const face = new THREE.Mesh(BOX, mat);
+  face.scale.set(T.w - pad, 0.05, T.d - pad);
+  face.position.set(T.x, 0, T.z);
+  face.receiveShadow = true;
+  face.userData.tile = i;          // makes the tile pickable
+  root.add(face);
+  tileFaces.push(face);
+
+  // Colour band on the inner edge of the tile, facing the middle of the board —
+  // that's the edge a player reads from their seat. Group colour lives here and
+  // nowhere else, so eight bright colours never fight the buildings.
+  if (kind === PROP && group >= 0) {
+    const bandDepth = DEPTH * 0.2;
+    const band = new THREE.Mesh(BOX, bandMats[group]);
+    const bw = horiz ? T.w - pad : bandDepth;
+    const bd = horiz ? bandDepth : T.d - pad;
+    band.scale.set(bw, 0.062, bd);
+    // inward = opposite of the outward normal
+    const inOff = (DEPTH - bandDepth) / 2;
+    band.position.set(T.x - T.outX * inOff, 0.002, T.z - T.outZ * inOff);
+    band.receiveShadow = true;
+    root.add(band);
+
+    // Development lane is kept but left empty while the property object is
+    // being redesigned — houses were invisible next to the old boxes.
+  }
+
+  const h = heightFor(kind, price);
+  if (h <= 0) continue;
+
+  // Side tiles: footprint hugs the outer rim, leaving an inner lane for tokens.
+  // `along` runs parallel to the edge; `into` is the depth toward the rim.
+  // Corners are square and get a centred, much larger footprint — they're the
+  // landmarks, so they get the room.
+  let fw, fd, off;
+  if (T.isCorner) {
+    fw = fd = CORNER * 0.6;
+    off = 0;
+  } else {
+    const along = (horiz ? T.w : T.d) * 0.62;
+    const into = DEPTH * 0.4;
+    off = (DEPTH - into) / 2 - 0.14;
+    // Tiles carrying BOTH a name and an object pull the object INWARD, away
+    // from the rim, so the name has clear space along the outer edge at the
+    // same height as the card tiles' labels. One consistent row along the edge.
+    if (kind === RAIL || kind === UTIL || kind === PROP) off -= DEPTH * 0.3;
+    fw = horiz ? along : into;
+    fd = horiz ? into : along;
+  }
+
+  // Properties get their colour group's silhouette; railroads, utilities and
+  // the remaining specials stay placeholder boxes until they're built.
+  let b;
+  // Trains and pole-lines are directional — they must run ALONG the edge, not
+  // across it. Build them in a canonical (length-on-X) orientation and let the
+  // rotation below turn them to match the side.
+  // Trains and pole-lines run ALONG the edge. The water tower is a tank on
+  // legs — it has no length, so it stays square to the tile.
+  const directional = kind === RAIL || (kind === UTIL && i !== 28);
+  // One tower on Boardwalk (tile 39) while the property object is settled.
+  // The rest of the properties stay empty — name only — so the tower can be
+  // judged on its own before it goes on all 22.
+  const towerOpts = kind === PROP ? TOWER_GROUPS[group] : undefined;
+  const builder = kind === PROP
+                ? (towerOpts ? (bw, bd, bh) => decoTower(bw, bd, bh, towerOpts) : null)
+                : kind === JAIL || kind === GOTO ? jailBlock
+                : kind === RAIL ? trainEngine
+                : kind === UTIL ? (i === 28 ? waterTower : utilityPole)
+                : null;
+  if (!builder) continue;   // empty tile — name only, no placeholder box
+
+  // Directional pieces are always built length-on-X; the rotation below
+  // aligns them with the edge they sit on.
+  const bw = directional ? (horiz ? fw : fd) : fw;
+  const bd = directional ? (horiz ? fd : fw) : fd;
+  b = builder(bw, bd, h);
+  b.userData = { h, fw: bw, fd: bd, hero: true, group, directional };
+
+  b.position.set(T.x + T.outX * off, 0.05, T.z + T.outZ * off);
+  // Corners have two outward faces. Turn them to face the board's diagonal so
+  // their front — the bars, the arrow — points at the default camera.
+  if (T.isCorner) {
+    b.rotation.y = Math.atan2(T.x, T.z);
+  } else if (directional) {
+    // Align with the edge, then flip the two far sides a half-turn. Without the
+    // flip, pieces on opposite edges face away from the viewer — a train on the
+    // top edge would point right while the bottom one points left.
+    // side: 0 bottom, 1 left, 2 top, 3 right.
+    const QUARTER = Math.PI / 2;
+    b.rotation.y = horiz
+      ? (T.side === 2 ? Math.PI : 0)          // top edge flips
+      : (T.side === 3 ? -QUARTER : QUARTER);  // right edge flips
+  }
+  root.add(b);
+  buildings.push(b);
+  if (builder) heroSlots.push({
+    builder, group, fw: b.userData.fw, fd: b.userData.fd, h,
+    pos: b.position.clone(), rot: b.rotation.y, directional, mesh: b,
+  });
+}
+
+/**
+ * Fills every property's development lane for `level`: 0-4 houses, 5 = motel.
+ * Mirrors `Tile.level` in state.rs.
+ */
+function setDevelopment(level) {
+  for (const slot of devSlots) {
+    // Clear whatever's there.
+    for (const child of [...slot.holder.children]) slot.holder.remove(child);
+    if (level <= 0) continue;
+
+    if (level >= 5) {
+      const w = slot.span * 0.8;
+      slot.holder.add(motelToken(w, w * 0.62, w * 0.3));
+      continue;
+    }
+
+    // Houses in a row, sized so four still fit the tile.
+    const s = slot.span * 0.17;
+    const gap = s * 1.25;
+    const start = -((level - 1) * gap) / 2;
+    for (let i = 0; i < level; i++) {
+      const house = houseToken(s);
+      house.position.x = start + i * gap;
+      slot.holder.add(house);
+    }
+  }
+}
+
+/** Rebuilds every code-authored building after a proportion change. */
+function rebuildHeroes() {
+  for (const slot of heroSlots) {
+    root.remove(slot.mesh);
+    const idx = buildings.indexOf(slot.mesh);
+    if (idx >= 0) buildings.splice(idx, 1);
+
+    const t = slot.builder(slot.fw, slot.fd, slot.h);
+    t.userData = { h: slot.h, fw: slot.fw, fd: slot.fd, hero: true,
+                   group: slot.group, directional: slot.directional };
+    t.position.copy(slot.pos);
+    t.rotation.y = slot.rot;   // without this, a girth drag un-rotates every train
+    t.scale.set(1, state.hs, 1);
+    root.add(t);
+    buildings.push(t);
+    slot.mesh = t;
+  }
+}
+
+// --- Cameras ---------------------------------------------------------------
+// Two candidates, same target, same distance. Flat = orthographic, every tile
+// the same size. Tilted = a long 28mm-ish lens that reads *almost* parallel but
+// keeps a little depth. Picking between these is the point of this page.
+// Frame the board's *diagonal*, not its edge — once the camera swings round to
+// a three-quarter angle the corners are what reach widest, so framing the edge
+// crops them off.
+const FRAME = HALF * 2 * Math.SQRT2 * 1.16;
+let cam, controls;
+
+function buildCamera(mode) {
+  const a = innerWidth / innerHeight;
+  if (mode === 'ortho') {
+    const h = FRAME / 2, w = h * a;
+    cam = new THREE.OrthographicCamera(-w, w, h, -h, 0.1, 200);
+  } else {
+    cam = new THREE.PerspectiveCamera(28, a, 0.1, 200);
+  }
+  if (controls) controls.dispose();
+  controls = new OrbitControls(cam, renderer.domElement);
+  controls.enableDamping = true;
+  controls.dampingFactor = 0.08;
+  controls.target.set(0, 0, 0);
+  applyTilt();
+}
+
+/**
+ * Places the camera on an orbit around the board. `tilt` is the angle above the
+ * table (90 = straight down); `spin` swings around it, so the default sits
+ * three-quarter on and you read two sides of every building instead of one.
+ */
+function applyTilt() {
+  const rad = THREE.MathUtils.degToRad(state.tilt);
+  const yaw = THREE.MathUtils.degToRad(state.spin);
+  // A perspective frustum is defined by its vertical FOV, so on a portrait
+  // window the horizontal edge runs out first — pull back to compensate.
+  const a = renderer.domElement.clientWidth / renderer.domElement.clientHeight;
+  const need = FRAME * Math.max(1, 1 / a);
+  const dist = state.mode === 'ortho' ? 30 : need / (2 * Math.tan(THREE.MathUtils.degToRad(14)));
+  const ground = Math.cos(rad) * dist;
+  cam.position.set(Math.sin(yaw) * ground, Math.sin(rad) * dist, Math.cos(yaw) * ground);
+  cam.lookAt(0, 0, 0);
+  controls.update();
+}
+
+
+function resize() {
+  const phone = state.vp === 'phone';
+  const w = phone ? Math.min(400, innerWidth) : innerWidth;
+  const h = phone ? Math.min(780, innerHeight) : innerHeight;
+  const cv = renderer.domElement;
+
+  renderer.setSize(w, h);
+  if (phone) {
+    Object.assign(cv.style, {
+      position: 'fixed', left: '50%', top: '50%',
+      transform: 'translate(-50%,-50%)',
+      border: '10px solid #2a2724', borderRadius: '26px',
+    });
+  } else {
+    Object.assign(cv.style, { position: 'static', transform: 'none', border: '0', borderRadius: '0' });
+  }
+
+  const a = w / h;
+  if (cam.isOrthographicCamera) {
+    // Same portrait correction as the perspective path: widen the box when the
+    // window is taller than it is wide, so the board never crops.
+    const hh = (FRAME / 2) * Math.max(1, 1 / a);
+    cam.left = -hh * a; cam.right = hh * a; cam.top = hh; cam.bottom = -hh;
+  } else {
+    cam.aspect = a;
+  }
+  cam.updateProjectionMatrix();
+  applyTilt();   // distance depends on aspect, so re-place on every resize
+}
+
+// --- Controls --------------------------------------------------------------
+function seg(id, fn) {
+  const el = document.getElementById(id);
+  el.addEventListener('click', e => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    [...el.children].forEach(c => c.classList.toggle('on', c === b));
+    fn(b.dataset.v);
+  });
+}
+
+seg('cam', v => { state.mode = v; buildCamera(v); resize(); });
+seg('vp',  v => { state.vp = v; resize(); });
+seg('ctr', v => setCentre(v));
+
+// Move buttons are actions, not a mode — no persistent "on" state.
+document.getElementById('mv').addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (b) movePawn(+b.dataset.v);
+});
+
+// Roll, then walk the total — the order a real turn happens in.
+const rollBtn = document.getElementById('rollBtn');
+rollBtn.addEventListener('click', async () => {
+  if (rollBtn.disabled) return;
+  rollBtn.disabled = true;
+  document.getElementById('rollV').textContent = '…';
+  const [a, b] = await throwDice();
+  document.getElementById('rollV').textContent = `${a} + ${b} = ${a + b}`;
+  await movePawn(a + b);
+  rollBtn.disabled = false;
+});
+
+const tilt = document.getElementById('tilt'), tiltV = document.getElementById('tiltV');
+tilt.addEventListener('input', () => {
+  state.tilt = +tilt.value;
+  tiltV.textContent = state.tilt + '°';
+  applyTilt();
+});
+
+const spin = document.getElementById('spin'), spinV = document.getElementById('spinV');
+spin.addEventListener('input', () => {
+  state.spin = +spin.value;
+  spinV.textContent = state.spin + '°';
+  applyTilt();
+});
+
+const dev = document.getElementById('dev'), devV = document.getElementById('devV');
+dev.addEventListener('input', () => {
+  const n = +dev.value;
+  devV.textContent = n === 0 ? 'none' : n === 5 ? 'motel' : `${n} house${n > 1 ? 's' : ''}`;
+  setDevelopment(n);
+});
+
+const hs = document.getElementById('hs'), hsV = document.getElementById('hsV');
+hs.addEventListener('input', () => {
+  state.hs = +hs.value / 100;
+  hsV.textContent = state.hs.toFixed(1) + '×';
+  for (const b of buildings) {
+    const { h, fw, fd, hero } = b.userData;
+    // Hero groups are already built at true size — only stretch their height.
+    if (hero) b.scale.set(1, state.hs, 1);
+    else b.scale.set(fw, h * state.hs, fd);
+  }
+});
+
+// --- Figures in the scene --------------------------------------------------
+// Two placements on purpose: a large review row off the board's edge so the
+// design can actually be judged, and one at true game scale standing on a tile
+// so you can see whether it reads at the size it'll really be.
+const NAMES = ['Bibhu', 'Ada', 'Kenji', 'Priya'];
+
+const reviewRow = new THREE.Group();
+reviewRow.position.set(-HALF - 3.4, 0, HALF - 2.2);
+scene.add(reviewRow);
+NAMES.forEach((n, i) => {
+  const s = 1.5;
+  const fig = playerFigure(i, s);
+  fig.position.set(0, 0, -i * 1.5);
+  const tag = nameTag(n, PLAYER_COLORS[i], s);
+  tag.position.set(0, s * 1.28, -i * 1.5);
+  reviewRow.add(fig, tag);
+});
+
+// Four players on the board at true scale. Seat 0 is the one that walks; the
+// rest stand where they landed so the table looks like a game in progress.
+const PAWN_S = 0.46;                     // ~30% of a corner tile
+const pawn = playerFigure(0, PAWN_S);
+const pawnTag = nameTag(NAMES[0], PLAYER_COLORS[0], PAWN_S);
+root.add(pawn, pawnTag);
+
+const OTHER_SEATS = [
+  { seat: 1, tile: 12 },   // Electric Company
+  { seat: 2, tile: 24 },   // Illinois Ave
+  { seat: 3, tile: 31 },   // Pacific Ave
+];
+
+/**
+ * Where a figure stands on tile `i`. Figures walk the OUTER strip — the lane
+ * in front of each tile's printed name — so they parade past the labels and
+ * the buildings rather than cutting through the middle of the board.
+ */
+function pawnSpot(i) {
+  const T = tileTransform(i);
+  const outOff = T.isCorner ? 0 : DEPTH * 0.34;
+  return new THREE.Vector3(T.x + T.outX * outOff, 0.05, T.z + T.outZ * outOff);
+}
+
+let pawnTile = 0;
+function placePawn(i) {
+  const p = pawnSpot(i);
+  pawn.position.copy(p);
+  pawnTag.position.set(p.x, p.y + PAWN_S * 1.3, p.z);
+}
+placePawn(0);
+
+// The other three, standing on their tiles. Offset slightly along the edge so
+// a figure never sits exactly where the walking pawn would land on it.
+for (const { seat, tile } of OTHER_SEATS) {
+  const T = tileTransform(tile);
+  const horiz = T.side % 2 === 0;
+  const p = pawnSpot(tile);
+  const shift = (horiz ? T.w : T.d) * 0.22;
+  p.x += horiz ? shift : 0;
+  p.z += horiz ? 0 : shift;
+
+  const fig = playerFigure(seat, PAWN_S);
+  fig.position.copy(p);
+  // Face the middle of the board, so they all look inward at the table.
+  fig.rotation.y = Math.atan2(-p.x, -p.z);
+
+  const tag = nameTag(NAMES[seat], PLAYER_COLORS[seat], PAWN_S);
+  tag.position.set(p.x, p.y + PAWN_S * 1.3, p.z);
+  root.add(fig, tag);
+}
+
+/**
+ * Hops the figure forward `n` tiles, one tile at a time.
+ *
+ * There's no skeleton here, so a real walk cycle isn't available — but a hop
+ * with a squash on landing reads as deliberate movement rather than a slide,
+ * and it's what most board games of this kind actually use.
+ */
+let hopping = false;
+async function movePawn(n) {
+  if (hopping) return;
+  hopping = true;
+  for (let step = 0; step < n; step++) {
+    const from = pawnSpot(pawnTile);
+    pawnTile = (pawnTile + 1) % BOARD.length;
+    const to = pawnSpot(pawnTile);
+
+    // Face the direction of travel.
+    pawn.rotation.y = Math.atan2(to.x - from.x, to.z - from.z);
+
+    const DUR = 340;
+    await new Promise(done => {
+      const t0 = performance.now();
+      (function frame(now) {
+        const k = Math.min(1, (now - t0) / DUR);
+        const ease = k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
+        const arc = Math.sin(Math.PI * k) * PAWN_S * 0.55;   // the hop
+        // Squash on take-off and landing, stretch at the apex.
+        const sq = 1 + Math.sin(Math.PI * k) * 0.12 - (k < 0.12 || k > 0.88 ? 0.1 : 0);
+
+        pawn.position.lerpVectors(from, to, ease);
+        pawn.position.y = 0.05 + arc;
+        pawn.scale.set(2 - sq, sq, 2 - sq);
+        pawnTag.position.set(pawn.position.x, pawn.position.y + PAWN_S * 1.3, pawn.position.z);
+
+        if (k < 1) requestAnimationFrame(frame);
+        else { pawn.scale.set(1, 1, 1); placePawn(pawnTile); done(); }
+      })(t0);
+    });
+    await new Promise(r => setTimeout(r, 90));   // beat between hops
+  }
+  hopping = false;
+}
+
+// --- Tap to inspect --------------------------------------------------------
+// A tile can only ever print its name and price. Rent, ownership and the group
+// rules need somewhere to live, and this is it — which also keeps the board
+// itself uncluttered.
+
+/** Demo ownership so the card and the markers have something to show. */
+const OWNERS = { 1: 0, 3: 0, 6: 1, 11: 2, 13: 2, 14: 2, 26: 3, 39: 1 };
+
+const card = document.getElementById('card');
+const els = {
+  band: document.getElementById('cardBand'),
+  name: document.getElementById('cardName'),
+  kind: document.getElementById('cardKind'),
+  rows: document.getElementById('cardRows'),
+  owner: document.getElementById('cardOwner'),
+};
+
+const KIND_LABEL = {
+  [PROP]: 'Property', [RAIL]: 'Railroad', [UTIL]: 'Utility', [TAX]: 'Tax',
+  [CHANCE]: 'Chance', [CHEST]: 'Community Chest', [GO]: 'Corner',
+  [JAIL]: 'Corner', [PARK]: 'Corner', [GOTO]: 'Corner',
+};
+
+function showCard(i) {
+  const [kind, name, price, group] = BOARD[i];
+  const row = (k, v) => `<div><dt>${k}</dt><dd>${v}</dd></div>`;
+  const note = t => `<span class="note">${t}</span>`;
+
+  els.band.style.background = group >= 0 && group <= 7
+    ? '#' + GROUP_COLOR[group].toString(16).padStart(6, '0')
+    : '#cdc8bf';
+  els.name.textContent = name;
+  els.kind.textContent = KIND_LABEL[kind] || '';
+
+  let html = '';
+  if (kind === PROP) {
+    html += row('Price', `$${price}`);
+    html += row('Rent', `$${RENT[i]}`);
+    html += row('Rent, full set', `$${RENT[i] * 2}`);
+    html += note('Owning every tile in this colour doubles the rent.');
+  } else if (kind === RAIL) {
+    html += row('Price', `$${price}`);
+    [1, 2, 3, 4].forEach(n =>
+      html += row(`Rent · ${n} railroad${n > 1 ? 's' : ''}`, `$${25 * 2 ** (n - 1)}`));
+  } else if (kind === UTIL) {
+    html += row('Price', `$${price}`);
+    html += row('Rent · one owned', 'dice × 4');
+    html += row('Rent · both owned', 'dice × 10');
+  } else if (kind === TAX) {
+    html += row('You pay', `$${price}`);
+  } else if (kind === CHANCE) {
+    html += row('You pay', '$50');
+  } else if (kind === CHEST) {
+    html += row('You receive', '$50');
+  } else if (kind === JAIL) {
+    html += row('Fine to leave', '$50');
+    html += row('Max turns held', '3');
+    html += note('Rolling doubles walks you free, but earns no extra roll.');
+  } else if (kind === GO) {
+    html += row('Salary', '$200');
+  } else if (kind === GOTO) {
+    html += note('Sends you straight to Jail. You do not collect salary.');
+  } else if (kind === PARK) {
+    html += note('Nothing happens here.');
+  }
+  els.rows.innerHTML = html;
+
+  // Owner line: the whole row takes the player's colour rather than wearing an
+  // accent bar down one side.
+  const seat = OWNERS[i];
+  if (seat !== undefined) {
+    const hex = '#' + PLAYER_COLORS[seat].toString(16).padStart(6, '0');
+    els.owner.hidden = false;
+    els.owner.textContent = `Owned by ${NAMES[seat]}`;
+    els.owner.style.background = hex;
+    els.owner.style.color = '#fff';
+  } else if (price > 0 && kind !== TAX) {
+    els.owner.hidden = false;
+    els.owner.textContent = 'Unowned — available to buy';
+    els.owner.style.background = '#e6dcc8';
+    els.owner.style.color = '#6d675e';
+  } else {
+    els.owner.hidden = true;
+  }
+  card.hidden = false;
+}
+
+document.getElementById('cardX').onclick = () => { card.hidden = true; };
+
+// Raycast on click. `pointerdown`→`pointerup` distance guards against an orbit
+// drag being read as a tap.
+const ray = new THREE.Raycaster();
+let downAt = null;
+renderer.domElement.addEventListener('pointerdown', e => { downAt = [e.clientX, e.clientY]; });
+renderer.domElement.addEventListener('pointerup', e => {
+  if (!downAt) return;
+  const moved = Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]);
+  downAt = null;
+  if (moved > 5) return;   // that was a drag, not a tap
+
+  const r = renderer.domElement.getBoundingClientRect();
+  const pt = new THREE.Vector2(
+    ((e.clientX - r.left) / r.width) * 2 - 1,
+    -((e.clientY - r.top) / r.height) * 2 + 1,
+  );
+  ray.setFromCamera(pt, cam);
+  const hit = ray.intersectObjects(tileFaces, false)[0];
+  if (hit) showCard(hit.object.userData.tile);
+});
+
+// --- Ownership markers -----------------------------------------------------
+// Two cues, both clear of the printed name. The first attempt put a chip on the
+// tile's OUTER edge, which is exactly where the label lives — it covered it.
+//   (a) a thin chip on the INNER edge, tucked against the group colour band
+//   (c) a small flag standing beside the building, which reads from any angle
+//       because it's vertical and never touches text
+for (const [idxStr, seat] of Object.entries(OWNERS)) {
+  const i = +idxStr;
+  const T = tileTransform(i);
+  const horiz = T.side % 2 === 0;
+  const bandDepth = DEPTH * 0.2;
+
+  // (a) inner-edge chip, sitting just inboard of the group band.
+  const chip = new THREE.Mesh(BOX, MAT_PLAYER[seat]);
+  const long = (horiz ? T.w : T.d) - 0.04;
+  const thick = DEPTH * 0.07;
+  chip.scale.set(horiz ? long : thick, 0.07, horiz ? thick : long);
+  const inOff = (DEPTH - bandDepth) / 2 - bandDepth * 0.62;
+  chip.position.set(T.x - T.outX * inOff, 0.003, T.z - T.outZ * inOff);
+  chip.receiveShadow = true;
+  root.add(chip);
+
+  // (c) flag on a pole, offset to one side of the building.
+  const flag = new THREE.Group();
+  const poleH = 0.46, poleW = 0.028;
+  const pole = new THREE.Mesh(BOX, MAT_BAR);
+  pole.scale.set(poleW, poleH, poleW);
+  pole.castShadow = true;
+  flag.add(pole);
+  const cloth = new THREE.Mesh(BOX, MAT_PLAYER[seat]);
+  cloth.scale.set(0.2, 0.13, 0.02);
+  cloth.position.set(0.1 + poleW / 2, poleH * 0.78, 0);
+  cloth.castShadow = true;
+  flag.add(cloth);
+
+  // Stand it beside the building, toward the tile's outer rim but offset along
+  // the edge so it never sits on top of the structure.
+  const sideShift = (horiz ? T.w : T.d) * 0.3;
+  const rimOff = DEPTH * 0.1;
+  flag.position.set(
+    T.x + T.outX * rimOff + (horiz ? sideShift : 0),
+    0.05,
+    T.z + T.outZ * rimOff + (horiz ? 0 : sideShift),
+  );
+  // Turn the flag so the cloth's BROAD FACE points outward, off the board's
+  // edge — otherwise it flies edge-on and reads as a thin line from the
+  // player's seat. The slab's thin axis is local Z, so local +Z is what must
+  // land on the outward normal.
+  flag.rotation.y = Math.atan2(T.outX, T.outZ);
+  root.add(flag);
+}
+
+// --- Dice ------------------------------------------------------------------
+// Two dice tumbled onto the board. Their landing spots are scattered, not
+// paired, so a roll looks thrown rather than placed.
+//
+// The tumble is animated but the RESULT is not simulated: the chain decides
+// the roll (logic.rs::roll), so the dice snap to whatever face was already
+// rolled. Physics would fight the game, not serve it.
+
+const MAT_PIP = std(0x2b2724, 0.5);
+const MAT_DIE = std(0xf4efe4, 0.45);
+
+/**
+ * Rotations that leave each value face-up. Index 0 = value 1.
+ * Derived by rotating each face's normal onto +Y — hand-writing these got the
+ * X/Z signs backwards and the dice landed showing the wrong numbers.
+ */
+const Q = Math.PI / 2;
+const FACE_ROT = [
+  [0, 0, 0],        // 1 up
+  [-Q, 0, 0],       // 2
+  [0, 0, Q],        // 3
+  [0, 0, -Q],       // 4
+  [Q, 0, 0],        // 5
+  [0, 0, -Math.PI], // 6
+];
+
+/** Pip layout per face, in unit square coords. */
+const PIPS = {
+  1: [[0, 0]],
+  2: [[-.28, -.28], [.28, .28]],
+  3: [[-.28, -.28], [0, 0], [.28, .28]],
+  4: [[-.28, -.28], [.28, -.28], [-.28, .28], [.28, .28]],
+  5: [[-.28, -.28], [.28, -.28], [0, 0], [-.28, .28], [.28, .28]],
+  6: [[-.28, -.3], [.28, -.3], [-.28, 0], [.28, 0], [-.28, .3], [.28, .3]],
+};
+
+function makeDie(s) {
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(BOX, MAT_DIE);
+  body.scale.set(s, s, s);
+  body.position.y = -s / 2;        // BOX pivots at its base; centre it
+  body.castShadow = true;
+  g.add(body);
+
+  // Six faces, opposite sides summing to seven as on a real die.
+  const half = s / 2 + 0.001, pr = s * 0.09;
+  const faces = [
+    { v: 1, n: [0, 1, 0] }, { v: 6, n: [0, -1, 0] },
+    { v: 2, n: [0, 0, 1] }, { v: 5, n: [0, 0, -1] },
+    { v: 3, n: [1, 0, 0] }, { v: 4, n: [-1, 0, 0] },
+  ];
+  for (const { v, n } of faces) {
+    for (const [a, b] of PIPS[v]) {
+      const pip = new THREE.Mesh(BOX, MAT_PIP);
+      pip.scale.set(pr, pr, pr);
+      // Lay the pip on whichever face this is.
+      if (n[1]) pip.position.set(a * s, n[1] * half - pr / 2, b * s);
+      else if (n[2]) pip.position.set(a * s, b * s - pr / 2, n[2] * half);
+      else pip.position.set(n[0] * half, b * s - pr / 2, a * s);
+      g.add(pip);
+    }
+  }
+  return g;
+}
+
+const DIE_S = 0.34;
+const dice = [makeDie(DIE_S), makeDie(DIE_S)];
+dice.forEach(d => { d.visible = false; root.add(d); });
+
+/**
+ * Throws both dice to scattered spots inside the board's open centre.
+ * @param {number[]} [result] forced [d1, d2]; omitted rolls fresh
+ */
+async function throwDice(result) {
+  const vals = result ?? [1 + Math.floor(Math.random() * 6), 1 + Math.floor(Math.random() * 6)];
+  const inner = HALF - DEPTH - 0.7;
+
+  // Two independent landing spots, kept apart so they never look placed.
+  const spots = [];
+  for (let i = 0; i < 2; i++) {
+    let p, tries = 0;
+    do {
+      p = new THREE.Vector3(
+        (Math.random() * 2 - 1) * inner,
+        DIE_S / 2,
+        (Math.random() * 2 - 1) * inner,
+      );
+      tries++;
+    } while (spots[0] && p.distanceTo(spots[0]) < 1.4 && tries < 30);
+    spots.push(p);
+  }
+
+  const DUR = 900;
+  await Promise.all(dice.map((die, i) => new Promise(done => {
+    die.visible = true;
+    const from = new THREE.Vector3(spots[i].x * 0.2, 3.4, spots[i].z * 0.2 + 1.2);
+    const spin = new THREE.Vector3(
+      6 + Math.random() * 6, 5 + Math.random() * 6, 6 + Math.random() * 6);
+    const land = FACE_ROT[vals[i] - 1];
+    const t0 = performance.now();
+
+    (function frame(now) {
+      const k = Math.min(1, (now - t0) / DUR);
+      const ease = 1 - (1 - k) ** 2.2;
+      die.position.lerpVectors(from, spots[i], ease);
+      // Arc, then two decaying bounces on landing.
+      const hop = Math.sin(Math.PI * Math.min(1, k * 1.05)) * 1.5 * (1 - k);
+      const bounce = k > 0.72 ? Math.abs(Math.sin((k - 0.72) * 26)) * 0.22 * (1 - k) ** 2 : 0;
+      die.position.y = spots[i].y + hop + bounce;
+
+      // Tumble fast, then settle onto the face that was actually rolled.
+      const settle = Math.max(0, (k - 0.68) / 0.32);
+      const t = settle * settle;
+      die.rotation.set(
+        THREE.MathUtils.lerp(spin.x * k, land[0], t),
+        THREE.MathUtils.lerp(spin.y * k, land[1], t),
+        THREE.MathUtils.lerp(spin.z * k, land[2], t),
+      );
+
+      if (k < 1) requestAnimationFrame(frame);
+      else { die.position.copy(spots[i]); die.rotation.set(...land); done(); }
+    })(t0);
+  })));
+
+  return vals;
+}
+
+// --- Lobby -----------------------------------------------------------------
+// Mirrors `Seat` in state.rs: four seats, each Empty / Human / Bot. Seat 0 is
+// you (the creator). Everything here is presentation — the real version reads
+// the Game account and sends join_game / add_bot / start_game.
+const seats = [
+  { kind: 'human', name: NAMES[0], you: true },
+  { kind: 'human', name: NAMES[1] },
+  { kind: 'empty' },
+  { kind: 'empty' },
+];
+
+const seatsEl = document.getElementById('seats');
+const startBtn = document.getElementById('startBtn');
+const lobby = document.getElementById('lobby');
+const lobbyReopen = document.getElementById('lobbyReopen');
+
+function renderSeats() {
+  seatsEl.innerHTML = '';
+  seats.forEach((s, i) => {
+    const li = document.createElement('li');
+    const hex = '#' + PLAYER_COLORS[i].toString(16).padStart(6, '0');
+
+    if (s.kind === 'empty') {
+      li.className = 'empty';
+      li.innerHTML =
+        `<span class="pip" style="background:#ddd3c0"></span>` +
+        `<span class="who" style="color:#8a8177">Empty seat</span>` +
+        `<button data-add="${i}">Add bot</button>`;
+    } else {
+      li.innerHTML =
+        `<span class="pip" style="background:${hex}"></span>` +
+        `<span class="who">${s.name}</span>` +
+        `<span class="tag">${s.you ? 'You' : s.kind === 'bot' ? 'Bot' : 'Player'}</span>` +
+        (s.kind === 'bot' ? `<button data-remove="${i}">Remove</button>` : '');
+    }
+    seatsEl.appendChild(li);
+  });
+
+  const filled = seats.filter(s => s.kind !== 'empty').length;
+  startBtn.disabled = filled < 2;
+  startBtn.textContent = filled < 2 ? 'Waiting for players…' : `Start game · ${filled} players`;
+}
+
+seatsEl.addEventListener('click', e => {
+  const btn = e.target.closest('button');
+  if (!btn) return;
+  if (btn.dataset.add !== undefined) {
+    const i = +btn.dataset.add;
+    seats[i] = { kind: 'bot', name: `Bot ${i + 1}` };
+  } else if (btn.dataset.remove !== undefined) {
+    seats[+btn.dataset.remove] = { kind: 'empty' };
+  }
+  renderSeats();
+});
+
+// Confirm just clears the glass — the board is already rendering underneath,
+// so there's no load, no scene swap, no cut.
+startBtn.addEventListener('click', () => {
+  lobby.classList.add('gone');
+  lobbyReopen.hidden = false;
+});
+lobbyReopen.addEventListener('click', () => {
+  lobby.classList.remove('gone');
+  lobbyReopen.hidden = true;
+});
+
+// --- Games list ------------------------------------------------------------
+// Everything about a match lives in its Game account, so "what am I in?" is a
+// query for games where this wallet holds a seat — no server, no session
+// storage. It belongs here rather than on the landing page because only here
+// is a wallet actually connected.
+const MY_GAMES = [
+  { id: 4127, state: 'turn', round: 12, players: 4, note: 'Your turn · 38s left' },
+  { id: 4091, state: 'wait', round: 7, players: 3, note: "Ada's turn" },
+  { id: 3980, state: 'over', round: 30, players: 4, note: 'You won · +$2,140' },
+];
+
+const myGames = document.getElementById('myGames');
+const tableView = document.getElementById('tableView');
+const gamesList = document.getElementById('gamesList');
+const lobbyTitle = document.getElementById('lobbyTitle');
+
+function renderGames() {
+  gamesList.innerHTML = '';
+  for (const g of MY_GAMES) {
+    const li = document.createElement('li');
+    li.className = g.state === 'turn' ? 'live' : g.state === 'over' ? 'done' : '';
+    const stateLabel = g.state === 'turn' ? 'Your turn'
+                     : g.state === 'wait' ? 'Waiting' : 'Finished';
+    li.innerHTML =
+      `<span class="meta">` +
+        `<span class="title">Game #${g.id}</span>` +
+        `<span class="sub">${g.players} players · round ${g.round} · ${g.note}</span>` +
+      `</span>` +
+      `<span class="state ${g.state}">${stateLabel}</span>`;
+    if (g.state !== 'over') li.onclick = () => openTable(g.id);
+    gamesList.appendChild(li);
+  }
+}
+
+function openTable(id) {
+  lobbyTitle.textContent = id ? `Game #${id}` : 'New table';
+  myGames.hidden = true;
+  tableView.hidden = false;
+}
+
+document.getElementById('newGameBtn').onclick = () => openTable(null);
+document.getElementById('backBtn').onclick = () => {
+  lobbyTitle.textContent = 'Play';
+  tableView.hidden = true;
+  myGames.hidden = false;
+};
+
+renderGames();
+renderSeats();
+
+// `?embed=1` strips the page down to the board alone — no dev panel, no lobby,
+// no hint text. Used by landing.html, which frames this file as its hero so
+// there's one source of truth for the board rather than a second copy.
+const EMBED = new URLSearchParams(location.search).has('embed');
+if (EMBED) {
+  for (const id of ['hud', 'hint', 'lobby', 'lobbyReopen']) {
+    document.getElementById(id)?.remove();
+  }
+  // The oversized review figures live off the board's edge for design work —
+  // they'd float in frame on the landing page.
+  reviewRow.visible = false;
+}
+
+setDevelopment(+dev.value);
+buildCamera(state.mode);
+resize();
+addEventListener('resize', resize);
+
+// Exposed so framing can be measured from the console instead of eyeballed.
+Object.assign(window, {
+  __THREE: THREE, __scene: scene, get __cam() { return cam; },
+  __houseToken: houseToken, __motelToken: motelToken,
+  __showCard: showCard,
+  __movePawn: (n) => movePawn(n),
+  __throwDice: (r) => throwDice(r),
+  get __dice() { return dice; },
+  get __pawnTile() { return pawnTile; },
+  get __pawn() { return pawn; },
+});
+
+renderer.setAnimationLoop(() => {
+  controls.update();
+  renderer.render(scene, cam);
+});
+
+// Surface load failures instead of showing a blank page.
+addEventListener('error', e => {
+  const el = document.getElementById('err');
+  el.style.display = 'grid';
+  el.textContent = 'Failed to load: ' + (e.message || 'unknown error');
+});
+</script>
