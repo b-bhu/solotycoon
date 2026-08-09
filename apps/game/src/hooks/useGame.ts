@@ -12,6 +12,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { boardForTheme, seatLabel, themeFromGameId } from "../lib/board";
 import {
   baseConnection,
+  BASE_RPC,
   enumName,
   GameState,
   getDelegationStatus,
@@ -164,61 +165,72 @@ export function useGame(pda: PublicKey, wallet: GameWallet | null) {
     setState(next);
   }, []);
 
-  // Subscription lifecycle: find the right connection, subscribe, and
-  // re-check routing whenever the game transitions (start → delegated).
+  // Where the game currently lives. Resolved by its own effect, so the
+  // subscription below has a settled answer rather than discovering it
+  // mid-flight — see the note on the subscription effect.
+  const [route, setRoute] = useState<{ url: string; onEr: boolean } | null>(null);
+
   useEffect(() => {
     let disposed = false;
-    let subId: number | null = null;
-    let connection: Connection | null = null;
 
-    async function connect() {
-      const status = await getDelegationStatus(pda).catch(() => ({ isDelegated: false }));
-      if (disposed) return;
+    async function resolve() {
+      // A failed router call is unknown, NOT undelegated. Treating it as
+      // undelegated points the client at the base layer, where a delegated
+      // game is owned by MagicBlock's delegation program — every action then
+      // fails with "owned by a different program than expected". Leaving the
+      // route unset instead keeps the last good answer and retries.
+      const status = await getDelegationStatus(pda).catch(() => null);
+      if (disposed || !status) return;
 
       const fqdn = "fqdn" in status ? status.fqdn : undefined;
-      const delegated = status.isDelegated && !!fqdn;
-      connection = delegated ? new Connection(fqdn!, "confirmed") : baseConnection;
-      setOnEr(delegated);
-      const program = wallet ? makeProgram(connection, wallet) : readOnlyProgram();
-      programRef.current = program;
-
-      const info = await connection.getAccountInfo(pda, "processed");
-      if (disposed) return;
-      if (info) applyUpdate(program.coder.accounts.decode("game", info.data) as GameState);
-
-      subId = connection.onAccountChange(
-        pda,
-        (account) => {
-          applyUpdate(program.coder.accounts.decode("game", account.data) as GameState);
-        },
-        "processed",
-      );
+      const next =
+        status.isDelegated && fqdn ? { url: fqdn, onEr: true } : { url: BASE_RPC, onEr: false };
+      setRoute((prev) => (prev?.url === next.url ? prev : next));
     }
 
-    connect().catch((e) => setError(String(e)));
+    void resolve();
+    // Keep checking: a game in the lobby moves to the ER at start, and a
+    // finished one comes back after settlement.
+    const poll = setInterval(resolve, 3_000);
+    return () => {
+      disposed = true;
+      clearInterval(poll);
+    };
+  }, [pda.toBase58()]);
 
-    // Poll routing until the game reaches the ER (start_game → delegate).
-    const routingPoll = setInterval(async () => {
-      if (disposed || onEr) return;
-      const status = await getDelegationStatus(pda).catch(() => null);
-      if (status?.isDelegated && !disposed) {
-        if (subId !== null && connection) {
-          await connection.removeAccountChangeListener(subId).catch(() => {});
-          subId = null;
-        }
-        connect().catch((e) => setError(String(e)));
-      }
-    }, 3_000);
+  // Subscription lifecycle. Keyed on the resolved route, so exactly one
+  // subscription exists per layer and `programRef` can never be left holding
+  // a program for the layer we are no longer on.
+  useEffect(() => {
+    if (!route) return;
+    let disposed = false;
+    let subId: number | null = null;
+
+    const connection = route.onEr ? new Connection(route.url, "confirmed") : baseConnection;
+    const program = wallet ? makeProgram(connection, wallet) : readOnlyProgram();
+    programRef.current = program;
+    setOnEr(route.onEr);
+
+    (async () => {
+      const info = await connection.getAccountInfo(pda, "processed");
+      if (disposed || !info) return;
+      applyUpdate(program.coder.accounts.decode("game", info.data) as GameState);
+    })().catch((e) => setError(String(e)));
+
+    subId = connection.onAccountChange(
+      pda,
+      (account) => {
+        applyUpdate(program.coder.accounts.decode("game", account.data) as GameState);
+      },
+      "processed",
+    );
 
     return () => {
       disposed = true;
-      clearInterval(routingPoll);
-      if (subId !== null && connection) {
-        connection.removeAccountChangeListener(subId).catch(() => {});
-      }
+      if (subId !== null) connection.removeAccountChangeListener(subId).catch(() => {});
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pda.toBase58(), onEr]);
+  }, [pda.toBase58(), route?.url, route?.onEr, wallet]);
 
   /** Instructions that accept a session key. Everything else (creating a
    *  table, starting it, delegating) is a wallet-level act and keeps its
