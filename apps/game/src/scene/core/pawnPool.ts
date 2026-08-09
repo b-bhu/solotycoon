@@ -12,6 +12,11 @@ import { nameTag } from "./textures";
 
 const PAWN_S = 0.46; // ~30% of a corner tile, matches the source's PAWN_S
 
+/** Resting height of a pawn on the board, matching pawnSpot(). */
+const BASE_Y = 0.05;
+/** How far the active seat's piece floats above the rest. */
+const ACTIVE_LIFT = 0.32;
+
 export interface SeatPawnEntry {
   pawn: Pawn;
   name: string;
@@ -105,6 +110,28 @@ export class PawnPool {
 
   isAnyMoving(): boolean {
     return this.entries.some((e) => e?.moving);
+  }
+
+  /** The figure for a seat, for effects that act on it (the payer's shake). */
+  figure(seat: number): THREE.Group | null {
+    return this.entries[seat]?.pawn.figure ?? null;
+  }
+
+  /**
+   * Marks whose turn it is by lifting that piece clear of the board.
+   *
+   * The active player is otherwise indistinguishable from the rest — you have
+   * to read the side panel to know who is up. Height reads instantly and,
+   * unlike a colour change, doesn't collide with the seat colours already in
+   * use. Skips a pawn mid-hop, whose Y is owned by the tween.
+   */
+  setActiveSeat(seat: number | null): void {
+    this.entries.forEach((entry, i) => {
+      if (!entry || entry.moving) return;
+      const lift = i === seat ? ACTIVE_LIFT : 0;
+      entry.pawn.figure.position.y = BASE_Y + lift;
+      entry.pawn.tag.position.y = BASE_Y + lift + entry.pawn.size * 1.3;
+    });
   }
 
   dispose(): void {

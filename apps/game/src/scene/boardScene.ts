@@ -26,6 +26,8 @@ import {
 } from "./core/camera";
 import { setDevelopment } from "./core/development";
 import { DIE_S, makeDie, throwDice } from "./core/dice";
+import { Effects } from "./core/effects";
+import { TileTint } from "./core/tileTint";
 import { OwnershipPool } from "./core/ownershipPool";
 import { PawnPool } from "./core/pawnPool";
 import { buildSceneRig } from "./core/sceneSetup";
@@ -35,11 +37,38 @@ import type { BoardSceneApi, BoardView, CameraMode, MountOptions } from "./types
 
 const BOARD_LENGTH = BOARD.length;
 
+/** Tiles per colour group, for spotting a completed set. */
+const GROUP_TILES = (() => {
+  const groups = new Map<number, number[]>();
+  BOARD.forEach(([, , , group], tile) => {
+    if (group < 0) return;
+    const list = groups.get(group) ?? [];
+    list.push(tile);
+    groups.set(group, list);
+  });
+  return groups;
+})();
+
+/** Tiles whose owner holds every tile in their colour group — the sets worth
+ *  spotting, since they double the rent. */
+function completedGroups(owners: (number | null)[]): Set<number> {
+  const complete = new Set<number>();
+  for (const tiles of GROUP_TILES.values()) {
+    const owner = owners[tiles[0]];
+    if (owner === null || owner === undefined) continue;
+    if (tiles.every((t) => owners[t] === owner)) tiles.forEach((t) => complete.add(t));
+  }
+  return complete;
+}
+
 /** How long the dice tumble before they read as settled (see core/dice.ts). */
 const DICE_SETTLE_MS = 900;
 /** A held beat after the dice land, so the number registers before the
  *  piece leaves its tile. */
 const MOVE_BEAT_MS = 260;
+/** Pause after the piece lands before the money flies — rent should read as
+ *  a consequence of arriving, not as part of the move. */
+const MONEY_BEAT_MS = 420;
 
 export function mountBoardScene(el: HTMLElement, opts: MountOptions = {}): BoardSceneApi {
   const { scene, renderer, root, centreMat } = buildSceneRig(el);
@@ -48,6 +77,8 @@ export function mountBoardScene(el: HTMLElement, opts: MountOptions = {}): Board
 
   const pawnPool = new PawnPool(root, anisotropy, BOARD_LENGTH);
   const ownershipPool = new OwnershipPool(root);
+  const tileTint = new TileTint(tileFaces);
+  const effects = new Effects(root, anisotropy);
 
   const dice: [THREE.Group, THREE.Group] = [makeDie(DIE_S), makeDie(DIE_S)];
   dice.forEach((d) => {
@@ -120,6 +151,7 @@ export function mountBoardScene(el: HTMLElement, opts: MountOptions = {}): Board
     } else {
       controls.update();
     }
+    const effectsRunning = effects.tick(now);
     renderer.render(scene, cam);
     // Keep the loop alive while the user is dragging/zooming, otherwise the
     // board visibly freezes under their cursor mid-gesture. `settling`
@@ -128,10 +160,17 @@ export function mountBoardScene(el: HTMLElement, opts: MountOptions = {}): Board
       cameraMode === "ambient" ||
       pawnPool.isAnyMoving() ||
       diceThrowing ||
+      effectsRunning ||
       interacting ||
       settleFrames > 0
     ) {
-      if (!interacting && !pawnPool.isAnyMoving() && !diceThrowing && cameraMode !== "ambient") {
+      if (
+        !interacting &&
+        !pawnPool.isAnyMoving() &&
+        !diceThrowing &&
+        !effectsRunning &&
+        cameraMode !== "ambient"
+      ) {
         settleFrames -= 1;
       }
       rafId = requestAnimationFrame(loop);
@@ -275,9 +314,35 @@ export function mountBoardScene(el: HTMLElement, opts: MountOptions = {}): Board
       }
     }
 
-    // Ownership — recolor/build/remove markers per tile.
+    // Ownership — markers, plus a wash of the owner's colour on the face so
+    // the board is readable in one glance.
     if (!prev || !prev.owners.every((v, i) => v === view.owners[i])) {
       ownershipPool.apply(view.owners);
+      tileTint.apply(view.owners, completedGroups(view.owners));
+
+      // A newly bought tile snaps to its owner's colour.
+      if (prev) {
+        view.owners.forEach((seat, tile) => {
+          if (seat !== null && prev.owners[tile] !== seat) {
+            effects.flash(tile, seat);
+            ensureLoopRunning();
+          }
+        });
+      }
+    }
+
+    // Money moving is the game — put it on the board, not just in the log.
+    // Collected here but played after the pawns settle (see below): a number
+    // floating off the destination tile before the piece has arrived reads as
+    // happening to the wrong square.
+    const moneyEvents: { seat: number; tile: number; delta: number }[] = [];
+    if (prev) {
+      view.seats.forEach((s, seat) => {
+        const before = prev.seats[seat];
+        if (!before || !s.occupied) return;
+        const delta = s.balance - before.balance;
+        if (delta !== 0) moneyEvents.push({ seat, tile: s.tile, delta });
+      });
     }
 
     // Centre panel stays plain. The design's "soft" and "bold" variants paint
@@ -294,6 +359,13 @@ export function mountBoardScene(el: HTMLElement, opts: MountOptions = {}): Board
       (!prevRoll || prevRoll[0] !== view.lastRoll[0] || prevRoll[1] !== view.lastRoll[1]);
     if (rollChanged && view.lastRoll) {
       void runDiceThrow(view.lastRoll);
+    }
+
+    // The dice belong to the turn that threw them. Clear them when the turn
+    // passes so the board has a rest state, instead of leaving a stale roll
+    // sitting there through the next player's decision.
+    if (prev && prev.turn !== view.turn && !rollChanged) {
+      dice.forEach((d) => (d.visible = false));
     }
 
     // Pawns: occupied seats show/hide, tile changes animate.
@@ -346,6 +418,30 @@ export function mountBoardScene(el: HTMLElement, opts: MountOptions = {}): Board
     }
     if (anyMoved) ensureLoopRunning();
 
+    // Play the money beats once the pieces have landed, so the number rises
+    // off the tile the player is actually standing on.
+    if (moneyEvents.length > 0) {
+      const playMoney = () => {
+        if (disposed) return;
+        for (const { seat, tile, delta } of moneyEvents) {
+          effects.money(tile, delta);
+          if (delta < 0) {
+            // Paying stings: flash the tile and rattle the payer.
+            effects.flash(tile, null);
+            const fig = pawnPool.figure(seat);
+            if (fig) effects.shake(fig);
+          }
+        }
+        ensureLoopRunning();
+      };
+      if (moveDelay > 0) window.setTimeout(playMoney, moveDelay + MONEY_BEAT_MS);
+      else playMoney();
+    }
+
+    // Lift whoever is up, so the board itself says whose turn it is. Only
+    // during play — in the lobby or after a win, nobody is "active".
+    pawnPool.setActiveSeat(view.status === "active" ? view.turn : null);
+
     renderOnce();
   }
 
@@ -376,6 +472,8 @@ export function mountBoardScene(el: HTMLElement, opts: MountOptions = {}): Board
     controls.dispose();
     pawnPool.dispose();
     ownershipPool.dispose();
+    tileTint.dispose();
+    effects.dispose();
     centreMat.map?.dispose();
     renderer.dispose();
     if (renderer.domElement.parentElement === el) el.removeChild(renderer.domElement);
