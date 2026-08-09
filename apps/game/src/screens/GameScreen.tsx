@@ -21,40 +21,34 @@ interface Props {
 
 export function GameScreen({ pda, onExit }: Props) {
   const { wallet, connect } = useAuth();
-  const { state, feed, onEr, busy, error, send } = useGame(pda, wallet);
+  const { state, feed, onEr, busy, error, send, startAndDelegate } = useGame(pda, wallet);
   const { height: windowHeight } = useWindowDimensions();
   const boardView = useBoardView(state, wallet?.publicKey ?? null);
   const myKey = wallet?.publicKey ?? null;
 
-  const addBot = useCallback(() => {
-    if (!myKey) return connect();
-    return send("addBot", { game: pda, creator: myKey });
-  }, [send, pda, myKey, connect]);
-  const startGame = useCallback(async () => {
-    if (!myKey) return connect();
-    await send("startGame", { game: pda, creator: myKey });
-    await send("delegateGame", { payer: myKey, game: pda }, [state?.gameId]);
-  }, [send, pda, myKey, state?.gameId, connect]);
-  const rollDice = useCallback(() => {
-    if (!myKey) return connect();
-    return send("rollDice", { game: pda, player: myKey });
-  }, [send, pda, myKey, connect]);
-  const payBail = useCallback(() => {
-    if (!myKey) return connect();
-    return send("payBail", { game: pda, player: myKey });
-  }, [send, pda, myKey, connect]);
-  const buyProperty = useCallback(() => {
-    if (!myKey) return connect();
-    return send("buyProperty", { game: pda, player: myKey });
-  }, [send, pda, myKey, connect]);
-  const endTurn = useCallback(() => {
-    if (!myKey) return connect();
-    return send("endTurn", { game: pda, player: myKey });
-  }, [send, pda, myKey, connect]);
-  const settleGame = useCallback(() => {
-    if (!myKey) return connect();
-    return send("settleGame", { payer: myKey, game: pda });
-  }, [send, pda, myKey, connect]);
+  /** Wraps an action for onPress: connects if logged out, and absorbs a
+   *  failed transaction — `send` already surfaced it in `error` and logged
+   *  the program output, so rethrowing here would only be an unhandled
+   *  rejection. */
+  const action = useCallback(
+    (run: () => Promise<unknown>) => () => {
+      if (!myKey) return connect();
+      void run().catch(() => {});
+    },
+    [myKey, connect],
+  );
+
+  const addBot = action(() => send("addBot", { game: pda, creator: myKey! }));
+  const gameId = state?.gameId;
+  const startGame = action(async () => {
+    if (!gameId) return;
+    await startAndDelegate(myKey!, gameId);
+  });
+  const rollDice = action(() => send("rollDice", { game: pda, player: myKey! }));
+  const payBail = action(() => send("payBail", { game: pda, player: myKey! }));
+  const buyProperty = action(() => send("buyProperty", { game: pda, player: myKey! }));
+  const endTurn = action(() => send("endTurn", { game: pda, player: myKey! }));
+  const settleGame = action(() => send("settleGame", { payer: myKey!, game: pda }));
 
   const mySeat = useMemo(() => {
     if (!state || !myKey) return -1;

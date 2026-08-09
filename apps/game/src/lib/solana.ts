@@ -33,7 +33,11 @@ export function readOnlyProgram(): Program {
 export function makeProgram(connection: Connection, wallet: GameWallet): Program {
   const provider = new anchor.AnchorProvider(connection, wallet, {
     commitment: "confirmed",
-    skipPreflight: true,
+    // Preflight stays ON deliberately. Skipping it saves a round trip, but a
+    // rejected transaction then comes back with no simulation logs, and
+    // web3.js renders that as the useless string "Unknown action 'undefined'"
+    // — which cost us hours once. A readable failure is worth the latency.
+    skipPreflight: false,
   });
   return new Program(idl as anchor.Idl, provider);
 }

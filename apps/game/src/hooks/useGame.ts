@@ -5,7 +5,7 @@
  *  - narrates state diffs into an event feed
  *  - auto-cranks bot turns and force-skips blown deadlines
  */
-import { Program } from "@coral-xyz/anchor";
+import { BN, Program } from "@coral-xyz/anchor";
 import { Connection, PublicKey } from "@solana/web3.js";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -20,6 +20,7 @@ import {
   UNOWNED,
 } from "../lib/solana";
 import { ensureSession, sessionWallet, type GameSession } from "../lib/session";
+import { describeTxError, logTxError } from "../lib/txError";
 import { GameWallet } from "../lib/wallet";
 
 const CRANK_COOLDOWN_MS = 1_500;
@@ -98,7 +99,11 @@ export function useGame(pda: PublicKey, wallet: GameWallet | null) {
         sessionRef.current = await ensureSession(wallet);
         setSessionReady(true);
       } catch (e) {
-        setError(e instanceof Error ? e.message : String(e));
+        // Falling back to the wallet keeps the game playable, but it also
+        // makes a broken session invisible: every move still works, just
+        // with a prompt. Log loudly so the fallback can't hide a real bug.
+        logTxError("ensureSession", e);
+        setError(describeTxError(e));
         return program;
       }
     }
@@ -192,12 +197,54 @@ export function useGame(pda: PublicKey, wallet: GameWallet | null) {
 
         await (program.methods as any)[method](...args).accountsPartial(finalAccounts).rpc();
       } catch (e) {
-        setError(e instanceof Error ? e.message : String(e));
+        // `.message` is unreliable here — see describeTxError. The console
+        // gets the full logs; the UI gets the program's own reason.
+        logTxError(method, e);
+        setError(describeTxError(e));
+        throw e;
       } finally {
         setBusy(false);
       }
     },
     [wallet, gameplayProgram],
+  );
+
+  /**
+   * Start the match and hand it to the ER in ONE transaction.
+   *
+   * These must be atomic. `delegate_game` re-reads the account and requires
+   * status == Active, so sending them as two transactions races: the second
+   * can reach the validator before the first is confirmed and fails with
+   * "Game is not active". Two instructions in one transaction execute in
+   * order against the same state, so the race cannot happen — and a failure
+   * leaves the game in the lobby rather than started-but-undelegated.
+   */
+  const startAndDelegate = useCallback(
+    async (creator: PublicKey, gameId: BN) => {
+      const program = programRef.current;
+      if (!program || !wallet) return;
+      setBusy(true);
+      setError(null);
+      try {
+        await (program.methods as any)
+          .startGame()
+          .accountsPartial({ game: pda, creator })
+          .postInstructions([
+            await (program.methods as any)
+              .delegateGame(gameId)
+              .accountsPartial({ payer: creator, game: pda })
+              .instruction(),
+          ])
+          .rpc();
+      } catch (e) {
+        logTxError("startAndDelegate", e);
+        setError(describeTxError(e));
+        throw e;
+      } finally {
+        setBusy(false);
+      }
+    },
+    [wallet, pda],
   );
 
   // Auto-crank: bot turns and blown deadlines. Every connected client does
@@ -238,13 +285,17 @@ export function useGame(pda: PublicKey, wallet: GameWallet | null) {
             .accountsPartial({ game: pda, cranker })
             .rpc();
         }
-      } catch {
-        // Another client won the race — the subscription will catch us up.
+      } catch (e) {
+        // Losing the race to another client is normal and expected, so this
+        // never surfaces in the UI. It still gets logged: a bot that stops
+        // taking its turn is otherwise completely silent, and "the game is
+        // stuck" is not a debuggable report.
+        logTxError("crank", e);
       }
     }, 1_000);
     return () => clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state ? enumName(state.status) : "none", pda.toBase58(), wallet, gameplayProgram]);
 
-  return { state, feed, onEr, busy, error, send, sessionReady };
+  return { state, feed, onEr, busy, error, send, startAndDelegate, sessionReady };
 }

@@ -92,10 +92,27 @@ function store(authority: PublicKey, signer: Keypair, expiresAt: number): void {
   globalThis.sessionStorage?.setItem(storageKey(authority), JSON.stringify(payload));
 }
 
-/** True once the session token exists on chain and hasn't expired. */
-async function tokenExists(token: PublicKey): Promise<boolean> {
+/** SessionTokenV2 layout: 8 discriminator, then authority, target_program,
+ *  session_signer, fee_payer, valid_until. */
+const TOKEN_TARGET_PROGRAM_OFFSET = 8 + 32;
+
+/**
+ * True when the token is on chain AND actually usable by this program.
+ *
+ * Existence alone is not enough. The token's address is derived from the
+ * target program, so a token minted against a previous deployment still
+ * resolves to a valid-looking account — but the program re-derives the PDA
+ * with its own id, gets a different address, and rejects the roll with
+ * "Invalid session token". Checking the stored target program catches that
+ * before it reaches the chain.
+ */
+async function tokenUsable(token: PublicKey): Promise<boolean> {
   const info = await baseConnection.getAccountInfo(token, "confirmed");
-  return info !== null;
+  if (!info) return false;
+  const target = new PublicKey(
+    info.data.subarray(TOKEN_TARGET_PROGRAM_OFFSET, TOKEN_TARGET_PROGRAM_OFFSET + 32),
+  );
+  return target.equals(PROGRAM_ID);
 }
 
 function createSessionIx(
@@ -145,7 +162,7 @@ export async function ensureSession(wallet: GameWallet): Promise<GameSession> {
   const authority = wallet.publicKey;
 
   const cached = loadStored(authority);
-  if (cached && (await tokenExists(cached.token))) return cached;
+  if (cached && (await tokenUsable(cached.token))) return cached;
 
   const signer = Keypair.generate();
   const expiresAt = Math.floor(Date.now() / 1000) + SESSION_HOURS * 3600;
