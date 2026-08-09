@@ -1,5 +1,5 @@
 import { memo } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { color, radius, SEAT_COLORS, spacing, type } from "../theme/paper";
 
@@ -13,6 +13,8 @@ interface Props {
   bankrupt: boolean;
   isYou: boolean;
   isActiveTurn: boolean;
+  /** Shown for bots the creator hasn't committed to the chain yet. */
+  onRemove?: () => void;
 }
 
 /** One seat row in the side panel — color swatch, name, balance, state. */
@@ -26,6 +28,7 @@ function PlayerCardImpl({
   bankrupt,
   isYou,
   isActiveTurn,
+  onRemove,
 }: Props) {
   const swatchColor = SEAT_COLORS[seatIndex % SEAT_COLORS.length];
 
@@ -42,6 +45,11 @@ function PlayerCardImpl({
         </Text>
         <Text style={styles.sub}>{bankrupt ? "BANKRUPT" : `$${balance} · ${positionShort}`}</Text>
       </View>
+      {onRemove && (
+        <Pressable style={styles.remove} onPress={onRemove} hitSlop={8}>
+          <Text style={styles.removeText}>×</Text>
+        </Pressable>
+      )}
     </View>
   );
 }
@@ -74,4 +82,13 @@ const styles = StyleSheet.create({
   info: { flex: 1 },
   name: { color: color.ink, fontWeight: "700", fontSize: type.label },
   sub: { color: color.muted, fontSize: type.small },
+  remove: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: color.paperCardAlt,
+  },
+  removeText: { color: color.muted, fontSize: 18, lineHeight: 20, fontWeight: "700" },
 });

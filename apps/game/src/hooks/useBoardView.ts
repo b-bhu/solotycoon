@@ -5,7 +5,7 @@
 import { PublicKey } from "@solana/web3.js";
 import { useMemo } from "react";
 
-import { themeFromGameId } from "../lib/board";
+import { seatLabel, themeFromGameId } from "../lib/board";
 import { enumName, GameState, UNOWNED } from "../lib/solana";
 import type { BoardView, SeatView } from "../scene/types";
 
@@ -21,7 +21,9 @@ export function buildBoardView(state: GameState, myKey: PublicKey | null): Board
     return {
       occupied: kind !== "empty",
       isBot: kind === "bot",
-      name: kind === "bot" ? `Bot ${i + 1}` : isMe ? "You" : shortKey(seat.player),
+      // Remote humans show their address; bots and the local player get names.
+      name:
+        kind === "human" && !isMe ? shortKey(seat.player) : seatLabel(i, kind === "bot", isMe),
       colorIndex: i,
       tile: seat.position,
       balance: seat.balance.toNumber(),

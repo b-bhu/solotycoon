@@ -45,6 +45,19 @@ export const SEAT_TOKENS = ["🎩", "🐕", "🚗", "🛸"];
 export const SEAT_COLORS = ["#00e5ff", "#ff5c8a", "#ffd166", "#7cff6b"];
 export const SEAT_NAMES = ["Top Hat", "Dog", "Racecar", "UFO"];
 
+/** Names for computer players — Gilded Age tycoons, matching the board's
+ *  Art Deco period. Indexed by seat, so every client shows the same name
+ *  for the same seat without storing it on chain. */
+export const BOT_NAMES = ["Rockwell", "Vanderbilt", "Astor", "Carnegie"];
+
+/** Display name for a seat: the tycoon name for bots, "You" for the local
+ *  player, the token name otherwise. One definition, so the player list,
+ *  the event feed and the board pawns can never disagree. */
+export function seatLabel(index: number, isBot: boolean, isYou = false): string {
+  if (isYou) return "You";
+  return isBot ? BOT_NAMES[index % BOT_NAMES.length] : SEAT_NAMES[index % SEAT_NAMES.length];
+}
+
 interface ThemeSpec {
   id: number;
   name: string;

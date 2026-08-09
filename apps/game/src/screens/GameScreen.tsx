@@ -1,6 +1,6 @@
 import { PublicKey } from "@solana/web3.js";
-import { useCallback, useMemo } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { useCallback, useMemo, useState } from "react";
+import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { ActionBar } from "../components/ActionBar";
 import { EventFeed } from "../components/EventFeed";
@@ -10,9 +10,14 @@ import { useAuth } from "../auth/AuthProvider";
 import { BoardCanvas } from "../game/BoardCanvas";
 import { useBoardView } from "../hooks/useBoardView";
 import { useGame } from "../hooks/useGame";
-import { boardForTheme, themeFromGameId, THEMES } from "../lib/board";
+import { boardForTheme, seatLabel, themeFromGameId, THEMES } from "../lib/board";
 import { enumName } from "../lib/solana";
 import { color, font, radius, spacing, type } from "../theme/paper";
+
+/** A seat the creator has chosen but not yet committed to the chain. They
+ *  are seated by the single start-game transaction, so adding and removing
+ *  them before that costs nothing and needs no signature. */
+const MAX_SEATS = 4;
 
 interface Props {
   pda: PublicKey;
@@ -22,14 +27,12 @@ interface Props {
 export function GameScreen({ pda, onExit }: Props) {
   const { wallet, connect } = useAuth();
   const { state, feed, onEr, busy, error, send, startAndDelegate } = useGame(pda, wallet);
-  const { height: windowHeight } = useWindowDimensions();
   const boardView = useBoardView(state, wallet?.publicKey ?? null);
   const myKey = wallet?.publicKey ?? null;
 
-  /** Wraps an action for onPress: connects if logged out, and absorbs a
-   *  failed transaction — `send` already surfaced it in `error` and logged
-   *  the program output, so rethrowing here would only be an unhandled
-   *  rejection. */
+  const [pendingBots, setPendingBots] = useState(0);
+  const [copied, setCopied] = useState(false);
+
   const action = useCallback(
     (run: () => Promise<unknown>) => () => {
       if (!myKey) return connect();
@@ -38,17 +41,31 @@ export function GameScreen({ pda, onExit }: Props) {
     [myKey, connect],
   );
 
-  const addBot = action(() => send("addBot", { game: pda, creator: myKey! }));
   const gameId = state?.gameId;
   const startGame = action(async () => {
     if (!gameId) return;
-    await startAndDelegate(myKey!, gameId);
+    await startAndDelegate(myKey!, gameId, pendingBots);
+    setPendingBots(0);
   });
   const rollDice = action(() => send("rollDice", { game: pda, player: myKey! }));
   const payBail = action(() => send("payBail", { game: pda, player: myKey! }));
   const buyProperty = action(() => send("buyProperty", { game: pda, player: myKey! }));
   const endTurn = action(() => send("endTurn", { game: pda, player: myKey! }));
   const settleGame = action(() => send("settleGame", { payer: myKey!, game: pda }));
+
+  /** Share the table. The URL is the invite — anyone who opens it can watch,
+   *  and can take a seat while the game is still in the lobby. */
+  const invite = useCallback(() => {
+    if (Platform.OS !== "web") return;
+    const url = window.location.href;
+    void navigator.clipboard?.writeText(url).then(
+      () => {
+        setCopied(true);
+        setTimeout(() => setCopied(false), 2000);
+      },
+      () => {},
+    );
+  }, []);
 
   const mySeat = useMemo(() => {
     if (!state || !myKey) return -1;
@@ -76,10 +93,24 @@ export function GameScreen({ pda, onExit }: Props) {
   const currentSeat = state.seats[state.turn];
   const pendingTile = board[currentSeat?.position ?? 0];
   const turnSeat = boardView.seats[boardView.turn];
+  const inLobby = status === "lobby";
+  // Seats on chain plus the ones waiting to be committed by Start game.
+  const totalSeats = state.seatCount + (inLobby ? pendingBots : 0);
 
   return (
-    <ScrollView style={styles.root} contentContainerStyle={styles.content} horizontal={false}>
-      <View style={styles.topBar}>
+    <View style={styles.root}>
+      {/* The board fills the whole screen — the design's full-bleed stage. */}
+      <View style={styles.boardLayer} pointerEvents="box-none">
+        <BoardCanvas
+          view={boardView}
+          cameraMode={spectating ? "flat" : "tilted"}
+          interactive
+          style={styles.boardCanvas}
+        />
+      </View>
+
+      {/* Top bar floats over the board. */}
+      <View style={styles.topBar} pointerEvents="box-none">
         <Pressable onPress={onExit}>
           <Text style={styles.link}>← Lobby</Text>
         </Pressable>
@@ -90,132 +121,154 @@ export function GameScreen({ pda, onExit }: Props) {
         {spectating && <Text style={styles.spectator}>👁 SPECTATING</Text>}
       </View>
 
-      <View style={styles.layout}>
-        {/* The board — the design's three.js scene, driven by chain state. */}
-        <View style={[styles.board, { height: Math.max(560, windowHeight - 140) }]}>
-          <BoardCanvas
-            view={boardView}
-            cameraMode={spectating ? "flat" : "tilted"}
-            interactive
-            style={styles.boardCanvas}
-          />
-        </View>
+      {/* Players float top-right, narrow enough to leave the board readable. */}
+      <View style={styles.players} pointerEvents="box-none">
+        {status === "active" && turnSeat && (
+          <Text style={styles.turnText}>
+            {turnSeat.name}&apos;s turn ·{" "}
+            <TurnCountdown deadlineTs={state.turnDeadline.toNumber()} />
+          </Text>
+        )}
 
-        {/* Side panel */}
-        <View style={styles.panel}>
-          {status === "active" && turnSeat && (
-            <View style={styles.turnRow}>
-              <Text style={styles.turnText}>
-                {turnSeat.name}&apos;s turn ·{" "}
-                <TurnCountdown deadlineTs={state.turnDeadline.toNumber()} />
-              </Text>
-            </View>
-          )}
+        {state.seats.map((seat, i) => {
+          const kind = enumName(seat.kind);
+          if (kind === "empty") return null;
+          return (
+            <PlayerCard
+              key={i}
+              seatIndex={i}
+              token=""
+              name={boardView.seats[i].name}
+              balance={seat.balance.toString()}
+              positionShort={board[seat.position].short}
+              inJail={seat.inJail}
+              bankrupt={seat.bankrupt}
+              isYou={i === mySeat}
+              isActiveTurn={state.turn === i && status === "active"}
+            />
+          );
+        })}
 
-          {state.seats.map((seat, i) => {
-            const kind = enumName(seat.kind);
-            if (kind === "empty") return null;
+        {/* Bots chosen but not yet on chain — removable, since nothing has
+            been signed for them yet. */}
+        {inLobby &&
+          Array.from({ length: pendingBots }, (_, n) => {
+            const seatIndex = state.seatCount + n;
             return (
               <PlayerCard
-                key={i}
-                seatIndex={i}
+                key={`pending-${seatIndex}`}
+                seatIndex={seatIndex}
                 token=""
-                name={boardView.seats[i].name}
-                balance={seat.balance.toString()}
-                positionShort={board[seat.position].short}
-                inJail={seat.inJail}
-                bankrupt={seat.bankrupt}
-                isYou={i === mySeat}
-                isActiveTurn={state.turn === i && status === "active"}
+                name={seatLabel(seatIndex, true)}
+                balance="1500"
+                positionShort="GO"
+                inJail={false}
+                bankrupt={false}
+                isYou={false}
+                isActiveTurn={false}
+                onRemove={isCreator ? () => setPendingBots((b) => b - 1) : undefined}
               />
             );
           })}
 
-          {!isCreator && status === "lobby" && !spectating && (
-            <Text style={styles.hint}>Waiting for creator to start…</Text>
-          )}
-          {spectating && status === "lobby" && (
-            <Text style={styles.hint}>
-              {myKey ? "Join from the lobby to play." : "Connect from the lobby to take a seat."}
-            </Text>
-          )}
+        {!isCreator && inLobby && !spectating && (
+          <Text style={styles.hint}>Waiting for creator to start…</Text>
+        )}
+        {spectating && inLobby && (
+          <Text style={styles.hint}>
+            {myKey ? "Join from the lobby to play." : "Connect from the lobby to take a seat."}
+          </Text>
+        )}
 
-          <ActionBar
-            busy={busy}
-            showLobbyControls={status === "lobby"}
-            isCreator={isCreator}
-            canStart={state.seatCount >= 2}
-            seatCount={state.seatCount}
-            onAddBot={addBot}
-            onStartGame={startGame}
-            showRollControls={myTurn && phase === "awaitingRoll"}
-            inJail={mySeat >= 0 && state.seats[mySeat].inJail}
-            onRoll={rollDice}
-            onPayBail={payBail}
-            showBuyDecision={myTurn && phase === "awaitingBuyDecision"}
-            tileName={pendingTile.name}
-            tilePrice={pendingTile.price}
-            onBuy={buyProperty}
-            onPass={endTurn}
-            showSettle={status === "ended" && !spectating}
-            canSettle={onEr}
-            onSettle={settleGame}
-          />
-
-          <EventFeed lines={feed} />
-
-          {error && <Text style={styles.error}>{error}</Text>}
-        </View>
+        <EventFeed lines={feed} />
       </View>
-    </ScrollView>
+
+      {/* Actions dock to the bottom, within thumb reach. */}
+      <View style={styles.bottomBar} pointerEvents="box-none">
+        {error && <Text style={styles.error}>{error}</Text>}
+        <ActionBar
+          busy={busy}
+          showLobbyControls={inLobby}
+          isCreator={isCreator}
+          canStart={totalSeats >= 2}
+          seatCount={totalSeats}
+          canAddBot={totalSeats < MAX_SEATS}
+          onAddBot={() => setPendingBots((b) => b + 1)}
+          onStartGame={startGame}
+          showRollControls={myTurn && phase === "awaitingRoll"}
+          inJail={mySeat >= 0 && state.seats[mySeat].inJail}
+          onRoll={rollDice}
+          onPayBail={payBail}
+          showBuyDecision={myTurn && phase === "awaitingBuyDecision"}
+          tileName={pendingTile.name}
+          tilePrice={pendingTile.price}
+          onBuy={buyProperty}
+          onPass={endTurn}
+          showSettle={status === "ended" && !spectating}
+          canSettle={onEr}
+          onSettle={settleGame}
+          onInvite={Platform.OS === "web" ? invite : undefined}
+          inviteLabel={copied ? "Link copied ✓" : "Invite"}
+        />
+      </View>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: color.heroBg },
   center: { alignItems: "center", justifyContent: "center" },
-  content: { padding: spacing.lg, alignItems: "center" },
+  // Full-bleed, but inset from the docked bar so the board centres in the
+  // space the player can actually see rather than behind the buttons.
+  boardLayer: { position: "absolute", top: 0, left: 0, right: 0, bottom: 76 },
+  boardCanvas: { flex: 1 },
   topBar: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
     flexDirection: "row",
     gap: spacing.lg,
     alignItems: "center",
-    marginBottom: spacing.md,
-    width: "100%",
-    maxWidth: 1200,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+  },
+  players: {
+    position: "absolute",
+    top: 56,
+    right: spacing.lg,
+    width: 260,
+    gap: spacing.sm,
+  },
+  bottomBar: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    bottom: 0,
+    alignItems: "center",
+    gap: spacing.xs,
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.md,
+    paddingBottom: spacing.lg,
   },
   link: { color: color.heroInk, fontWeight: "700", fontSize: type.label },
   badge: { color: color.gold, fontWeight: "800", fontSize: type.small, letterSpacing: 1 },
   badgeDim: { color: color.heroMuted, fontSize: type.small },
   spectator: { color: color.gold, fontWeight: "800", fontSize: type.small },
   h2: { color: color.heroInk, fontSize: type.h2, fontFamily: font.serif },
-  layout: {
-    flexDirection: "row",
-    gap: spacing.lg,
-    flexWrap: "wrap",
-    justifyContent: "center",
-    width: "100%",
-    maxWidth: 1200,
+  turnText: {
+    color: color.heroInk,
+    fontSize: type.label,
+    fontWeight: "700",
+    textAlign: "right",
   },
-  board: {
-    flexGrow: 1,
-    flexBasis: 560,
-    minWidth: 480,
-    borderRadius: radius.lg,
-    overflow: "hidden",
-  },
-  boardCanvas: { flex: 1 },
-  panel: {
-    width: 340,
-    gap: spacing.sm,
+  hint: { color: color.heroMuted, fontSize: type.small, textAlign: "right" },
+  error: {
+    color: color.error,
+    fontSize: type.small,
     backgroundColor: color.paperPanel,
-    borderRadius: radius.lg,
-    padding: spacing.lg,
-    alignSelf: "flex-start",
-  },
-  turnRow: {
+    borderRadius: radius.sm,
+    paddingHorizontal: spacing.md,
     paddingVertical: spacing.xs,
   },
-  turnText: { color: color.muted, fontSize: type.label, fontWeight: "700" },
-  hint: { color: color.muted, fontSize: type.small },
-  error: { color: color.error, fontSize: type.small, marginTop: spacing.sm },
 });

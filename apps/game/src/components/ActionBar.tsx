@@ -9,6 +9,7 @@ interface Props {
   isCreator: boolean;
   canStart: boolean;
   seatCount: number;
+  canAddBot: boolean;
   onAddBot?: () => void;
   onStartGame?: () => void;
   /** Turn state: it's this wallet's turn and an action is due. */
@@ -26,11 +27,16 @@ interface Props {
   showSettle: boolean;
   canSettle: boolean;
   onSettle?: () => void;
+  /** Sharing the table. */
+  onInvite?: () => void;
+  inviteLabel?: string;
 }
 
 /**
- * All side-panel action buttons for the current phase — roll / buy+pass /
- * pay bail / settle. Pure presentation: props in, callbacks out, no hooks.
+ * The action bar: every button for the current phase, laid out in a row so
+ * it can dock to the bottom of the screen within thumb reach.
+ *
+ * Pure presentation — props in, callbacks out, no hooks.
  */
 export function ActionBar({
   busy,
@@ -38,6 +44,7 @@ export function ActionBar({
   isCreator,
   canStart,
   seatCount,
+  canAddBot,
   onAddBot,
   onStartGame,
   showRollControls,
@@ -52,67 +59,96 @@ export function ActionBar({
   showSettle,
   canSettle,
   onSettle,
+  onInvite,
+  inviteLabel,
 }: Props) {
   return (
     <View style={styles.root}>
       {showLobbyControls && (
-        <View style={styles.group}>
-          <Text style={styles.hint}>{seatCount}/4 seats filled</Text>
+        <>
+          <Text style={styles.hint}>{seatCount}/4 seats</Text>
+          {onInvite && (
+            <Pressable style={styles.button} onPress={onInvite}>
+              <Text style={styles.buttonText}>{inviteLabel ?? "Invite"}</Text>
+            </Pressable>
+          )}
           {isCreator && (
             <>
-              <Pressable style={styles.button} disabled={busy} onPress={onAddBot}>
-                <Text style={styles.buttonText}>+ Add bot</Text>
-              </Pressable>
+              {/* Hidden rather than dimmed at a full table — a dead button
+                  next to the primary action is just noise. */}
+              {canAddBot && (
+                <Pressable style={styles.button} disabled={busy} onPress={onAddBot}>
+                  <Text style={styles.buttonText}>+ Add bot</Text>
+                </Pressable>
+              )}
               <Pressable
                 style={[styles.button, styles.primary, !canStart && styles.disabled]}
                 disabled={busy || !canStart}
                 onPress={onStartGame}
               >
-                <Text style={styles.buttonTextOnPrimary}>Start game</Text>
+                {busy ? (
+                  <ActivityIndicator color={color.primaryText} />
+                ) : (
+                  <Text style={styles.buttonTextOnPrimary}>Start game</Text>
+                )}
               </Pressable>
             </>
           )}
-        </View>
+        </>
       )}
 
       {showRollControls && (
-        <View style={styles.group}>
-          <Pressable style={[styles.button, styles.primary]} disabled={busy} onPress={onRoll}>
+        <>
+          {inJail && (
+            <Pressable style={styles.button} disabled={busy} onPress={onPayBail}>
+              <Text style={styles.buttonText}>Pay $50 bail</Text>
+            </Pressable>
+          )}
+          <Pressable
+            style={[styles.button, styles.primary, styles.wide]}
+            disabled={busy}
+            onPress={onRoll}
+          >
             {busy ? (
               <ActivityIndicator color={color.primaryText} />
             ) : (
               <Text style={styles.buttonTextOnPrimary}>Roll dice</Text>
             )}
           </Pressable>
-          {inJail && (
-            <Pressable style={styles.button} disabled={busy} onPress={onPayBail}>
-              <Text style={styles.buttonText}>Pay $50 bail</Text>
-            </Pressable>
-          )}
-        </View>
+        </>
       )}
 
       {showBuyDecision && (
-        <View style={styles.group}>
+        <>
           <Text style={styles.hint}>
-            Buy {tileName} for ${tilePrice}?
+            {tileName} · ${tilePrice}
           </Text>
-          <Pressable style={[styles.button, styles.primary]} disabled={busy} onPress={onBuy}>
-            <Text style={styles.buttonTextOnPrimary}>Buy — ${tilePrice}</Text>
-          </Pressable>
           <Pressable style={styles.button} disabled={busy} onPress={onPass}>
             <Text style={styles.buttonText}>Pass</Text>
           </Pressable>
-        </View>
+          <Pressable
+            style={[styles.button, styles.primary, styles.wide]}
+            disabled={busy}
+            onPress={onBuy}
+          >
+            {busy ? (
+              <ActivityIndicator color={color.primaryText} />
+            ) : (
+              <Text style={styles.buttonTextOnPrimary}>Buy — ${tilePrice}</Text>
+            )}
+          </Pressable>
+        </>
       )}
 
       {showSettle && (
         <Pressable
-          style={[styles.button, styles.primary, !canSettle && styles.disabled]}
+          style={[styles.button, styles.primary, styles.wide, !canSettle && styles.disabled]}
           disabled={busy || !canSettle}
           onPress={onSettle}
         >
-          <Text style={styles.buttonTextOnPrimary}>{canSettle ? "Settle to Solana" : "Settled"}</Text>
+          <Text style={styles.buttonTextOnPrimary}>
+            {canSettle ? "Settle to Solana" : "Settled"}
+          </Text>
         </Pressable>
       )}
     </View>
@@ -120,17 +156,27 @@ export function ActionBar({
 }
 
 const styles = StyleSheet.create({
-  root: { gap: spacing.sm },
-  group: { gap: spacing.sm, marginTop: spacing.sm },
+  root: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    flexWrap: "wrap",
+    gap: spacing.sm,
+  },
   button: {
     backgroundColor: color.paperCard,
     borderRadius: radius.md,
-    padding: spacing.md,
+    paddingVertical: spacing.md,
+    paddingHorizontal: spacing.lg,
     alignItems: "center",
+    justifyContent: "center",
+    minHeight: 48,
   },
+  // The primary action gets more width so it's the easy thumb target.
+  wide: { minWidth: 180 },
   primary: { backgroundColor: color.primary },
-  disabled: { opacity: 0.5 },
+  disabled: { opacity: 0.4 },
   buttonText: { color: color.ink, fontWeight: "700", fontSize: type.label },
   buttonTextOnPrimary: { color: color.primaryText, fontWeight: "700", fontSize: type.label },
-  hint: { color: color.muted, fontSize: type.small },
+  hint: { color: color.muted, fontSize: type.small, marginRight: spacing.xs },
 });

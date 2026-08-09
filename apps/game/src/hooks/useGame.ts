@@ -9,7 +9,7 @@ import { BN, Program } from "@coral-xyz/anchor";
 import { Connection, PublicKey } from "@solana/web3.js";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { boardForTheme, SEAT_NAMES, themeFromGameId } from "../lib/board";
+import { boardForTheme, seatLabel, themeFromGameId } from "../lib/board";
 import {
   baseConnection,
   enumName,
@@ -30,8 +30,7 @@ function narrate(prev: GameState | null, next: GameState): string[] {
   if (!prev) return lines;
 
   const BOARD = boardForTheme(themeFromGameId(next.gameId));
-  const seatName = (i: number) =>
-    enumName(next.seats[i].kind) === "bot" ? `Bot ${i + 1}` : SEAT_NAMES[i];
+  const seatName = (i: number) => seatLabel(i, enumName(next.seats[i].kind) === "bot");
 
   if (
     prev.lastRoll[0] !== next.lastRoll[0] ||
@@ -88,11 +87,26 @@ export function useGame(pda: PublicKey, wallet: GameWallet | null) {
   const sessionRef = useRef<GameSession | null>(null);
   const [sessionReady, setSessionReady] = useState(false);
 
+  /**
+   * A program that can actually sign, on the connection we're subscribed to.
+   *
+   * `programRef` is built by the subscription effect, which deliberately does
+   * not re-run when the wallet changes — re-subscribing on every connect
+   * would tear down the account listener. So when a visitor connects after
+   * the page loaded, that ref still holds the read-only program. Wallet-level
+   * actions rebuild against the live connection instead of trusting it.
+   */
+  const walletProgram = useCallback((): Program | null => {
+    const program = programRef.current;
+    if (!program || !wallet) return program;
+    return makeProgram(program.provider.connection, wallet);
+  }, [wallet]);
+
   /** Session-backed program for gameplay; falls back to the wallet program
    *  if a session couldn't be created (the game stays playable, with
    *  prompts, rather than breaking). */
   const gameplayProgram = useCallback(async (): Promise<Program | null> => {
-    const program = programRef.current;
+    const program = walletProgram();
     if (!program || !wallet) return program;
     if (!sessionRef.current) {
       try {
@@ -108,7 +122,7 @@ export function useGame(pda: PublicKey, wallet: GameWallet | null) {
       }
     }
     return makeProgram(program.provider.connection, sessionWallet(sessionRef.current));
-  }, [wallet]);
+  }, [wallet, walletProgram]);
 
   const applyUpdate = useCallback((next: GameState) => {
     setFeed((old) => [...narrate(prevStateRef.current, next), ...old].slice(0, 12));
@@ -184,7 +198,7 @@ export function useGame(pda: PublicKey, wallet: GameWallet | null) {
       setError(null);
       try {
         const useSession = SESSION_METHODS.has(method);
-        const program = useSession ? await gameplayProgram() : programRef.current;
+        const program = useSession ? await gameplayProgram() : walletProgram();
         if (!program) return;
 
         const finalAccounts = useSession
@@ -206,35 +220,54 @@ export function useGame(pda: PublicKey, wallet: GameWallet | null) {
         setBusy(false);
       }
     },
-    [wallet, gameplayProgram],
+    [wallet, gameplayProgram, walletProgram],
   );
 
   /**
-   * Start the match and hand it to the ER in ONE transaction.
+   * Seat the bots, start the match, and hand it to the ER — all in ONE
+   * transaction.
    *
-   * These must be atomic. `delegate_game` re-reads the account and requires
-   * status == Active, so sending them as two transactions races: the second
-   * can reach the validator before the first is confirmed and fails with
-   * "Game is not active". Two instructions in one transaction execute in
-   * order against the same state, so the race cannot happen — and a failure
-   * leaves the game in the lobby rather than started-but-undelegated.
+   * Bots are chosen locally in the lobby and only committed here, so setting
+   * up a table costs the creator a single signature instead of one per bot.
+   * That also makes "remove bot" free: an un-sent seat is just local state.
+   *
+   * Atomicity is required, not just nice. `delegate_game` re-reads the
+   * account and requires status == Active, so sending these separately races
+   * — the delegate can reach the validator before the start confirms and
+   * fails with "Game is not active". Instructions in one transaction execute
+   * in order against the same state, so the race cannot happen, and any
+   * failure leaves the game untouched in the lobby.
    */
   const startAndDelegate = useCallback(
-    async (creator: PublicKey, gameId: BN) => {
-      const program = programRef.current;
+    async (creator: PublicKey, gameId: BN, botsToAdd: number) => {
+      const program = walletProgram();
       if (!program || !wallet) return;
       setBusy(true);
       setError(null);
       try {
+        const ixs = [];
+        for (let i = 0; i < botsToAdd; i++) {
+          ixs.push(
+            await (program.methods as any)
+              .addBot()
+              .accountsPartial({ game: pda, creator })
+              .instruction(),
+          );
+        }
+        ixs.push(
+          await (program.methods as any)
+            .delegateGame(gameId)
+            .accountsPartial({ payer: creator, game: pda })
+            .instruction(),
+        );
+
         await (program.methods as any)
           .startGame()
           .accountsPartial({ game: pda, creator })
-          .postInstructions([
-            await (program.methods as any)
-              .delegateGame(gameId)
-              .accountsPartial({ payer: creator, game: pda })
-              .instruction(),
-          ])
+          // add_bot instructions must run BEFORE start_game, which is why the
+          // bots go in pre-instructions and only the delegation goes after.
+          .preInstructions(ixs.slice(0, botsToAdd))
+          .postInstructions(ixs.slice(botsToAdd))
           .rpc();
       } catch (e) {
         logTxError("startAndDelegate", e);
@@ -244,7 +277,7 @@ export function useGame(pda: PublicKey, wallet: GameWallet | null) {
         setBusy(false);
       }
     },
-    [wallet, pda],
+    [wallet, pda, walletProgram],
   );
 
   // Auto-crank: bot turns and blown deadlines. Every connected client does
