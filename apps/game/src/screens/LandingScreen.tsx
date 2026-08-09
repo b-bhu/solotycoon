@@ -1,5 +1,7 @@
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 
+import { BoardCanvas } from "../game/BoardCanvas";
+import { demoBoardView } from "../game/demoBoardView";
 import { color, font, radius, spacing, type } from "../theme/paper";
 
 interface Props {
@@ -7,19 +9,39 @@ interface Props {
   onWatch: () => void;
 }
 
+/** Exact gradients from design/landing.html #stageVeil — web-only CSS,
+ *  passed through react-native-web's style passthrough. */
+const veilWeb =
+  Platform.OS === "web"
+    ? ({
+        backgroundImage:
+          "radial-gradient(120% 90% at 50% 40%, rgba(36,26,20,.15) 0%, rgba(36,26,20,.86) 72%), " +
+          "linear-gradient(180deg, rgba(36,26,20,.55) 0%, rgba(36,26,20,.2) 40%, #241a14 96%)",
+      } as object)
+    : null;
+
+const stageWeb =
+  Platform.OS === "web" ? ({ filter: "saturate(.92) brightness(.82)" } as object) : null;
+
 /**
  * Public hero screen — no auth required. Recreates design/landing.html:
- * wordmark header, chain tag, serif headline, sub copy, two CTAs, footer.
+ * the live 3D board orbits slowly behind the hero, dimmed under a veil,
+ * with wordmark header, chain tag, serif headline, CTAs, and footer.
  * "Play now" and "Watch a table" both route to the lobby; the lobby itself
  * decides whether to show the auth gate or drop straight into guest mode.
  */
 export function LandingScreen({ onPlay, onWatch }: Props) {
   return (
     <View style={styles.root}>
-      {/* TODO(BoardBackdrop): the live 3D board mounts here later, dimmed and
-          slowly orbiting behind the hero — see design/landing.html #stage.
-          Do not import from src/scene/ yet; this is a plain dark backdrop. */}
-      <View style={styles.backdrop} pointerEvents="none" />
+      <View style={[styles.backdrop, stageWeb]} pointerEvents="none">
+        <BoardCanvas
+          view={demoBoardView}
+          cameraMode="ambient"
+          interactive={false}
+          style={styles.backdropCanvas}
+        />
+      </View>
+      <View style={[styles.backdrop, veilWeb]} pointerEvents="none" />
 
       <View style={styles.main}>
         <View style={styles.header}>
@@ -65,8 +87,8 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    backgroundColor: color.heroBg,
   },
+  backdropCanvas: { flex: 1 },
   main: { flex: 1, justifyContent: "space-between" },
   header: {
     flexDirection: "row",

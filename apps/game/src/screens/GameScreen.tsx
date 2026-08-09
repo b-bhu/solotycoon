@@ -6,17 +6,11 @@ import { ActionBar } from "../components/ActionBar";
 import { EventFeed } from "../components/EventFeed";
 import { PlayerCard } from "../components/PlayerCard";
 import { TurnCountdown } from "../components/TurnCountdown";
+import { BoardCanvas } from "../game/BoardCanvas";
+import { useBoardView } from "../hooks/useBoardView";
 import { useGame } from "../hooks/useGame";
-import {
-  boardForTheme,
-  SEAT_COLORS as BOARD_SEAT_COLORS,
-  SEAT_NAMES,
-  SEAT_TOKENS,
-  themeFromGameId,
-  THEMES,
-  TileInfo,
-} from "../lib/board";
-import { enumName, GameState, UNOWNED } from "../lib/solana";
+import { boardForTheme, themeFromGameId, THEMES } from "../lib/board";
+import { enumName } from "../lib/solana";
 import { GameWallet } from "../lib/wallet";
 import { color, font, radius, spacing, type } from "../theme/paper";
 
@@ -26,48 +20,9 @@ interface Props {
   onExit: () => void;
 }
 
-/** Map tile index 0-39 to its (row, col) on an 11x11 ring. */
-function ringPosition(i: number): [number, number] {
-  if (i <= 10) return [10, 10 - i];
-  if (i <= 20) return [20 - i, 0];
-  if (i <= 30) return [0, i - 20];
-  return [i - 30, 10];
-}
-
-const CELL = 62;
-
-function Tile({ index, state, board }: { index: number; state: GameState; board: TileInfo[] }) {
-  const info = board[index];
-  const owner = state.board[index].owner;
-  const players = state.seats
-    .map((s, i) => ({ s, i }))
-    .filter(({ s }) => enumName(s.kind) !== "empty" && !s.bankrupt && s.position === index);
-
-  return (
-    <View
-      style={[
-        styles.tile,
-        owner !== UNOWNED && { borderColor: BOARD_SEAT_COLORS[owner], borderWidth: 2 },
-      ]}
-    >
-      {info.color && <View style={[styles.band, { backgroundColor: info.color }]} />}
-      <Text style={styles.tileName} numberOfLines={1}>
-        {info.short}
-      </Text>
-      {info.price > 0 && info.kind !== "tax" && <Text style={styles.tilePrice}>${info.price}</Text>}
-      <View style={styles.tokens}>
-        {players.map(({ i }) => (
-          <Text key={i} style={styles.tokenEmoji}>
-            {SEAT_TOKENS[i]}
-          </Text>
-        ))}
-      </View>
-    </View>
-  );
-}
-
 export function GameScreen({ pda, wallet, onExit }: Props) {
   const { state, feed, onEr, busy, error, send } = useGame(pda, wallet);
+  const boardView = useBoardView(state, wallet.publicKey);
 
   const addBot = useCallback(
     () => send("addBot", { game: pda, creator: wallet.publicKey }),
@@ -105,7 +60,7 @@ export function GameScreen({ pda, wallet, onExit }: Props) {
     );
   }, [state, wallet.publicKey]);
 
-  if (!state) {
+  if (!state || !boardView) {
     return (
       <View style={[styles.root, styles.center]}>
         <Text style={styles.h2}>Loading game…</Text>
@@ -123,15 +78,7 @@ export function GameScreen({ pda, wallet, onExit }: Props) {
   const myTurn = status === "active" && !spectating && state.turn === mySeat;
   const currentSeat = state.seats[state.turn];
   const pendingTile = board[currentSeat?.position ?? 0];
-
-  const seatLabel = (i: number) =>
-    enumName(state.seats[i].kind) === "bot" ? `Bot ${i + 1}` : SEAT_NAMES[i];
-
-  const grid: (number | null)[][] = Array.from({ length: 11 }, () => Array(11).fill(null));
-  for (let i = 0; i < 40; i++) {
-    const [r, c] = ringPosition(i);
-    grid[r][c] = i;
-  }
+  const turnSeat = boardView.seats[boardView.turn];
 
   return (
     <ScrollView style={styles.root} contentContainerStyle={styles.content} horizontal={false}>
@@ -147,39 +94,27 @@ export function GameScreen({ pda, wallet, onExit }: Props) {
       </View>
 
       <View style={styles.layout}>
-        {/* Board */}
+        {/* The board — the design's three.js scene, driven by chain state. */}
         <View style={styles.board}>
-          {grid.map((row, r) => (
-            <View key={r} style={styles.boardRow}>
-              {row.map((tileIndex, c) =>
-                tileIndex === null ? (
-                  <View key={c} style={styles.voidCell} />
-                ) : (
-                  <Tile key={c} index={tileIndex} state={state} board={board} />
-                ),
-              )}
-            </View>
-          ))}
-          <View style={styles.centerOverlay} pointerEvents="none">
-            <Text style={styles.dice}>
-              🎲 {state.lastRoll[0] || "–"} + {state.lastRoll[1] || "–"}
-            </Text>
-            {status === "active" && (
-              <Text style={styles.turnLabel}>
-                {SEAT_TOKENS[state.turn]} {seatLabel(state.turn)}&apos;s turn ·{" "}
-                <TurnCountdown deadlineTs={state.turnDeadline.toNumber()} />
-              </Text>
-            )}
-            {status === "ended" && (
-              <Text style={styles.winner}>
-                🏆 {SEAT_TOKENS[state.winner]} {seatLabel(state.winner)} wins
-              </Text>
-            )}
-          </View>
+          <BoardCanvas
+            view={boardView}
+            cameraMode={spectating ? "flat" : "tilted"}
+            interactive
+            style={styles.boardCanvas}
+          />
         </View>
 
         {/* Side panel */}
         <View style={styles.panel}>
+          {status === "active" && turnSeat && (
+            <View style={styles.turnRow}>
+              <Text style={styles.turnText}>
+                {turnSeat.name}&apos;s turn ·{" "}
+                <TurnCountdown deadlineTs={state.turnDeadline.toNumber()} />
+              </Text>
+            </View>
+          )}
+
           {state.seats.map((seat, i) => {
             const kind = enumName(seat.kind);
             if (kind === "empty") return null;
@@ -187,8 +122,8 @@ export function GameScreen({ pda, wallet, onExit }: Props) {
               <PlayerCard
                 key={i}
                 seatIndex={i}
-                token={SEAT_TOKENS[i]}
-                name={seatLabel(i)}
+                token=""
+                name={boardView.seats[i].name}
                 balance={seat.balance.toString()}
                 positionShort={board[seat.position].short}
                 inJail={seat.inJail}
@@ -238,7 +173,7 @@ export function GameScreen({ pda, wallet, onExit }: Props) {
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: color.paperBg },
+  root: { flex: 1, backgroundColor: color.heroBg },
   center: { alignItems: "center", justifyContent: "center" },
   content: { padding: spacing.lg, alignItems: "center" },
   topBar: {
@@ -247,51 +182,42 @@ const styles = StyleSheet.create({
     alignItems: "center",
     marginBottom: spacing.md,
     width: "100%",
-    maxWidth: CELL * 11 + 360,
+    maxWidth: 1200,
   },
-  link: { color: color.ink, fontWeight: "700", fontSize: type.label },
+  link: { color: color.heroInk, fontWeight: "700", fontSize: type.label },
   badge: { color: color.gold, fontWeight: "800", fontSize: type.small, letterSpacing: 1 },
-  badgeDim: { color: color.muted, fontSize: type.small },
-  spectator: { color: color.primary, fontWeight: "800", fontSize: type.small },
-  h2: { color: color.ink, fontSize: type.h2, fontFamily: font.serif },
-  layout: { flexDirection: "row", gap: spacing.lg, flexWrap: "wrap", justifyContent: "center" },
-  board: { width: CELL * 11, height: CELL * 11 },
-  boardRow: { flexDirection: "row" },
-  voidCell: { width: CELL, height: CELL, backgroundColor: "transparent" },
-  tile: {
-    width: CELL,
-    height: CELL,
-    backgroundColor: color.paperPanel,
-    borderWidth: 1,
-    borderColor: color.hairline,
-    padding: 3,
-    justifyContent: "flex-start",
-  },
-  band: { height: 8, borderRadius: 2, marginBottom: 2 },
-  tileName: { color: color.ink, fontSize: 9, fontWeight: "700" },
-  tilePrice: { color: color.muted, fontSize: 8 },
-  tokens: { flexDirection: "row", marginTop: "auto" as never, flexWrap: "wrap" },
-  tokenEmoji: { fontSize: 13 },
-  centerOverlay: {
-    position: "absolute",
-    top: CELL,
-    left: CELL,
-    width: CELL * 9,
-    height: CELL * 9,
-    alignItems: "center",
+  badgeDim: { color: color.heroMuted, fontSize: type.small },
+  spectator: { color: color.gold, fontWeight: "800", fontSize: type.small },
+  h2: { color: color.heroInk, fontSize: type.h2, fontFamily: font.serif },
+  layout: {
+    flexDirection: "row",
+    gap: spacing.lg,
+    flexWrap: "wrap",
     justifyContent: "center",
-    gap: spacing.sm,
+    width: "100%",
+    maxWidth: 1200,
   },
-  dice: { color: color.ink, fontSize: 40, fontWeight: "900" },
-  turnLabel: { color: color.mutedSoft, fontSize: 16 },
-  winner: { color: color.gold, fontSize: 24, fontWeight: "900", fontFamily: font.serif },
+  board: {
+    flexGrow: 1,
+    flexBasis: 560,
+    minWidth: 480,
+    height: 700,
+    borderRadius: radius.lg,
+    overflow: "hidden",
+  },
+  boardCanvas: { flex: 1 },
   panel: {
     width: 340,
     gap: spacing.sm,
     backgroundColor: color.paperPanel,
     borderRadius: radius.lg,
     padding: spacing.lg,
+    alignSelf: "flex-start",
   },
+  turnRow: {
+    paddingVertical: spacing.xs,
+  },
+  turnText: { color: color.muted, fontSize: type.label, fontWeight: "700" },
   hint: { color: color.muted, fontSize: type.small },
   error: { color: color.error, fontSize: type.small, marginTop: spacing.sm },
 });

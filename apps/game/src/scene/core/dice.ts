@@ -97,13 +97,13 @@ export const DIE_S = 0.34;
 
 /**
  * Throws both dice to scattered spots inside the board's open centre, landing
- * on the given faces. Calls `onFrame` after each animation step so the
- * orchestrator can trigger a render (the scene renders on-demand otherwise).
+ * on the given faces. The caller is expected to keep its render loop running
+ * for the duration (dice-throw is one of the states that keeps the
+ * render-on-demand RAF loop alive — see boardScene.ts).
  */
 export async function throwDice(
   dice: [THREE.Group, THREE.Group],
   result: [number, number],
-  onFrame?: () => void,
 ): Promise<[number, number]> {
   const vals = result;
   const inner = HALF - DEPTH - 0.7;
@@ -158,14 +158,11 @@ export async function throwDice(
               THREE.MathUtils.lerp(spin.z * k, land[2], t),
             );
 
-            onFrame?.();
-
             if (k < 1) {
               requestAnimationFrame(frame);
             } else {
               die.position.copy(spots[i]);
               die.rotation.set(...land);
-              onFrame?.();
               done();
             }
           };

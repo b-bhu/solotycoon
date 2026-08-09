@@ -9,7 +9,6 @@ import * as THREE from "three";
 
 import { DEPTH, tileTransform } from "./layout";
 import { BOX, MAT_PLAYER, MAT_PLAYER_DK, MAT_SKIN } from "./palette";
-import { nameTag as buildNameTagSprite } from "./textures";
 
 function grouper() {
   const g = new THREE.Group();
@@ -67,8 +66,6 @@ export function playerFigure(seat: number, s: number): THREE.Group {
 
   return g;
 }
-
-export { buildNameTagSprite as nameTag };
 
 /**
  * Where a figure stands on tile `i`. Figures walk the OUTER strip — the lane

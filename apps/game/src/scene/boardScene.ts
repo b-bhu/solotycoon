@@ -1,0 +1,278 @@
+/**
+ * The orchestrator: implements mountBoardScene() from types.ts. Builds the
+ * scene once, keeps a lastView, and diffs each update() against it — pawn
+ * moves animate, a lastRoll change throws the dice, ownership/development
+ * changes restyle tiles, turn/status changes repaint the centre panel.
+ *
+ * Render-on-demand: the RAF loop only runs continuously while a tween (pawn
+ * hop, dice throw) or the ambient camera orbit is active. Everything else
+ * renders once per update/camera/resize call.
+ */
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+
+import { BOARD, RENT, PROP, RAIL, UTIL, TAX, CHANCE, CHEST, JAIL, PARK, GOTO, GO } from "./core/layout";
+import { buildBoard, type TileFace } from "./core/buildBoard";
+import {
+  buildCamera,
+  buildControls,
+  applyOrbit,
+  resizeCamera,
+  DEFAULT_TILT,
+  DEFAULT_SPIN,
+  AMBIENT_SPIN_SPEED,
+  type Camera,
+} from "./core/camera";
+import { setDevelopment } from "./core/development";
+import { DIE_S, makeDie, throwDice } from "./core/dice";
+import { OwnershipPool } from "./core/ownershipPool";
+import { PawnPool } from "./core/pawnPool";
+import { buildSceneRig } from "./core/sceneSetup";
+import { centreTexture } from "./core/textures";
+import { viewsEqual } from "./core/viewDiff";
+import type { BoardSceneApi, BoardView, CameraMode, MountOptions } from "./types";
+
+const BOARD_LENGTH = BOARD.length;
+
+export function mountBoardScene(el: HTMLElement, opts: MountOptions = {}): BoardSceneApi {
+  const { scene, renderer, root, centreMat } = buildSceneRig(el);
+  const anisotropy = renderer.capabilities.getMaxAnisotropy();
+  const { tileFaces, devSlots } = buildBoard(root, anisotropy);
+
+  const pawnPool = new PawnPool(root, anisotropy, BOARD_LENGTH);
+  const ownershipPool = new OwnershipPool(root);
+
+  const dice: [THREE.Group, THREE.Group] = [makeDie(DIE_S), makeDie(DIE_S)];
+  dice.forEach((d) => {
+    d.visible = false;
+    root.add(d);
+  });
+
+  // --- Camera -------------------------------------------------------------
+  let cameraMode: CameraMode = opts.cameraMode ?? "tilted";
+  let interactive = opts.interactive ?? true;
+  let cam: Camera = buildCamera(cameraMode === "flat" ? "ortho" : "persp", el.clientWidth / Math.max(1, el.clientHeight));
+  let controls: OrbitControls = buildControls(cam, renderer.domElement);
+  controls.enabled = interactive && cameraMode !== "ambient";
+  let spin = DEFAULT_SPIN;
+  const tilt = DEFAULT_TILT;
+
+  function currentAspect(): number {
+    const w = renderer.domElement.clientWidth || el.clientWidth || 1;
+    const h = renderer.domElement.clientHeight || el.clientHeight || 1;
+    return w / Math.max(1, h);
+  }
+
+  function placeCamera(): void {
+    applyOrbit(cam, tilt, spin, currentAspect());
+    controls.target.set(0, 0, 0);
+    controls.update();
+  }
+
+  function rebuildCamera(): void {
+    const kind = cameraMode === "flat" ? "ortho" : "persp";
+    cam = buildCamera(kind, currentAspect());
+    controls.dispose();
+    controls = buildControls(cam, renderer.domElement);
+    controls.enabled = interactive && cameraMode !== "ambient";
+    resizeCamera(cam, renderer.domElement.clientWidth || 1, renderer.domElement.clientHeight || 1);
+    placeCamera();
+  }
+
+  // --- Render-on-demand loop ------------------------------------------------
+  let rafId: number | null = null;
+  let disposed = false;
+
+  function renderOnce(): void {
+    if (disposed) return;
+    controls.update();
+    renderer.render(scene, cam);
+  }
+
+  function loop(now: number): void {
+    if (disposed) return;
+    if (cameraMode === "ambient") {
+      spin += ((AMBIENT_SPIN_SPEED * lastFrameDelta(now)) / 1000);
+      placeCamera();
+    } else {
+      controls.update();
+    }
+    renderer.render(scene, cam);
+    if (cameraMode === "ambient" || pawnPool.isAnyMoving() || diceThrowing) {
+      rafId = requestAnimationFrame(loop);
+    } else {
+      rafId = null;
+    }
+  }
+
+  let lastNow = performance.now();
+  function lastFrameDelta(now: number): number {
+    const d = now - lastNow;
+    lastNow = now;
+    return Math.min(d, 100);
+  }
+
+  function ensureLoopRunning(): void {
+    if (rafId === null && !disposed) {
+      lastNow = performance.now();
+      rafId = requestAnimationFrame(loop);
+    }
+  }
+
+  let diceThrowing = false;
+
+  // --- Resize ---------------------------------------------------------------
+  function resize(): void {
+    const w = el.clientWidth || 1;
+    const h = el.clientHeight || 1;
+    renderer.setSize(w, h);
+    resizeCamera(cam, w, h);
+    placeCamera();
+    renderOnce();
+  }
+
+  const resizeObserver = typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => resize()) : null;
+  resizeObserver?.observe(el);
+  window.addEventListener("resize", resize);
+
+  // --- Tap to inspect ---------------------------------------------------------
+  const ray = new THREE.Raycaster();
+  let downAt: [number, number] | null = null;
+
+  function onPointerDown(e: PointerEvent): void {
+    downAt = [e.clientX, e.clientY];
+  }
+  function onPointerUp(e: PointerEvent): void {
+    if (!downAt || !interactive) {
+      downAt = null;
+      return;
+    }
+    const moved = Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]);
+    downAt = null;
+    if (moved > 5) return; // that was a drag, not a tap
+
+    const r = renderer.domElement.getBoundingClientRect();
+    const pt = new THREE.Vector2(
+      ((e.clientX - r.left) / r.width) * 2 - 1,
+      -((e.clientY - r.top) / r.height) * 2 + 1,
+    );
+    ray.setFromCamera(pt, cam);
+    const hit = ray.intersectObjects(tileFaces as unknown as THREE.Object3D[], false)[0];
+    if (hit) {
+      const tile = (hit.object as unknown as TileFace).userData.tile;
+      opts.onTileTap?.(tile);
+    }
+  }
+  renderer.domElement.addEventListener("pointerdown", onPointerDown);
+  renderer.domElement.addEventListener("pointerup", onPointerUp);
+
+  // --- Initial placement ------------------------------------------------------
+  rebuildCamera();
+  resize();
+
+  // --- Diffing state ------------------------------------------------------
+  let lastView: BoardView | null = null;
+  let lastCentreVariant: "plain" | "soft" | "bold" | null = null;
+
+  function setCentre(variant: "plain" | "soft" | "bold"): void {
+    if (lastCentreVariant === variant) return;
+    lastCentreVariant = variant;
+    centreMat.map?.dispose();
+    centreMat.map = centreTexture(variant, anisotropy);
+    centreMat.needsUpdate = true;
+  }
+
+  async function runDiceThrow(roll: [number, number]): Promise<void> {
+    diceThrowing = true;
+    ensureLoopRunning();
+    try {
+      await throwDice(dice, roll);
+    } finally {
+      diceThrowing = false;
+    }
+  }
+
+  function update(view: BoardView): void {
+    if (lastView && viewsEqual(lastView, view)) return;
+    const prev = lastView;
+    lastView = view;
+
+    // Development levels — restyle any tile whose level changed.
+    if (!prev || !prev.levels.every((v, i) => v === view.levels[i])) {
+      for (const [tile, slot] of devSlots) {
+        const level = view.levels[tile] ?? 0;
+        if (!prev || prev.levels[tile] !== level) setDevelopment(slot, level);
+      }
+    }
+
+    // Ownership — recolor/build/remove markers per tile.
+    if (!prev || !prev.owners.every((v, i) => v === view.owners[i])) {
+      ownershipPool.apply(view.owners);
+    }
+
+    // Centre panel: plain when lobby/awaiting, a stronger variant once a
+    // winner is decided, so the banker's stage visibly changes at game end.
+    setCentre(view.status === "ended" ? "bold" : view.phase === "awaitingBuyDecision" ? "soft" : "plain");
+
+    // Pawns: occupied seats show/hide, tile changes animate.
+    const animate = !!prev; // never animate the very first paint
+    let anyMoved = false;
+    for (let seat = 0; seat < view.seats.length; seat++) {
+      const s = view.seats[seat];
+      const prevSeat = prev?.seats[seat];
+      const tileChanged = !prevSeat || prevSeat.tile !== s.tile;
+      const p = pawnPool.reconcile(seat, s.occupied, s.name, s.colorIndex, s.tile, animate && tileChanged);
+      if (tileChanged) anyMoved = true;
+      void p;
+    }
+    if (anyMoved) ensureLoopRunning();
+
+    // Dice: a new lastRoll (by value, not reference) throws them.
+    const prevRoll = prev?.lastRoll ?? null;
+    const rollChanged =
+      view.lastRoll !== null &&
+      (!prevRoll || prevRoll[0] !== view.lastRoll[0] || prevRoll[1] !== view.lastRoll[1]);
+    if (rollChanged && view.lastRoll) {
+      void runDiceThrow(view.lastRoll);
+    }
+
+    renderOnce();
+  }
+
+  // --- Public API ---------------------------------------------------------
+  function setCameraMode(mode: CameraMode): void {
+    if (cameraMode === mode) return;
+    cameraMode = mode;
+    rebuildCamera();
+    if (mode === "ambient") ensureLoopRunning();
+    renderOnce();
+  }
+
+  function setInteractive(on: boolean): void {
+    interactive = on;
+    controls.enabled = on && cameraMode !== "ambient";
+  }
+
+  function dispose(): void {
+    disposed = true;
+    if (rafId !== null) cancelAnimationFrame(rafId);
+    window.removeEventListener("resize", resize);
+    resizeObserver?.disconnect();
+    renderer.domElement.removeEventListener("pointerdown", onPointerDown);
+    renderer.domElement.removeEventListener("pointerup", onPointerUp);
+    controls.dispose();
+    pawnPool.dispose();
+    ownershipPool.dispose();
+    centreMat.map?.dispose();
+    renderer.dispose();
+    if (renderer.domElement.parentElement === el) el.removeChild(renderer.domElement);
+  }
+
+  if (cameraMode === "ambient") ensureLoopRunning();
+
+  return { update, setCameraMode, setInteractive, dispose };
+}
+
+// Re-exported so callers of the scene (e.g. a tile inspector card built in
+// app-land) can look up rent/kind info without re-deriving BOARD themselves.
+export { BOARD, RENT, PROP, RAIL, UTIL, TAX, CHANCE, CHEST, JAIL, PARK, GOTO, GO };
