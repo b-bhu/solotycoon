@@ -1,5 +1,5 @@
 import { PublicKey } from "@solana/web3.js";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { ActionBar } from "../components/ActionBar";
@@ -14,6 +14,7 @@ import { BoardCanvas } from "../game/BoardCanvas";
 import { useBoardView } from "../hooks/useBoardView";
 import { useGame } from "../hooks/useGame";
 import { boardForTheme, groupHoldings, seatLabel, themeFromGameId, THEMES } from "../lib/board";
+import { audio } from "../lib/audio";
 import { enumName, UNOWNED } from "../lib/solana";
 import { color, font, radius, spacing, type } from "../theme/paper";
 
@@ -40,9 +41,13 @@ export function GameScreen({ pda, onExit }: Props) {
   // is still travelling. Asking "buy this?" before it arrives reads as a
   // decision about a tile you haven't reached yet, so hold the prompt.
   const [moving, setMoving] = useState(false);
+  const [muted, setMuted] = useState(audio.isMuted);
 
   const action = useCallback(
     (run: () => Promise<unknown>) => () => {
+      // Any button press is a user gesture, which is what browsers require
+      // before audio may start. Cheap and idempotent.
+      audio.unlock();
       if (!myKey) return connect();
       void run().catch(() => {});
     },
@@ -82,6 +87,17 @@ export function GameScreen({ pda, onExit }: Props) {
       (s) => enumName(s.kind) === "human" && s.player.equals(myKey),
     );
   }, [state, myKey]);
+
+  // Nudge when the turn comes round. Fires on the transition only — the state
+  // updates constantly while it stays your turn, and a chime on every one of
+  // those would be maddening.
+  const wasMyTurn = useRef(false);
+  const isMyTurn =
+    !!state && enumName(state.status) === "active" && mySeat >= 0 && state.turn === mySeat;
+  useEffect(() => {
+    if (isMyTurn && !wasMyTurn.current) audio.yourTurn();
+    wasMyTurn.current = isMyTurn;
+  }, [isMyTurn]);
 
   if (!state || !boardView) {
     return (
@@ -177,6 +193,18 @@ export function GameScreen({ pda, onExit }: Props) {
           {theme.flag} {theme.name} · {status.toUpperCase()} · round {state.round}
         </Text>
         {spectating && <Text style={styles.spectator}>👁 SPECTATING</Text>}
+        <Pressable
+          onPress={() => {
+            const next = !muted;
+            audio.setMuted(next);
+            setMuted(next);
+            // Unmuting is a gesture, which is also what lets audio start.
+            if (!next) audio.unlock();
+          }}
+          hitSlop={8}
+        >
+          <Text style={styles.badgeDim}>{muted ? "🔇" : "🔊"}</Text>
+        </Pressable>
       </View>
 
       {/* Players float top-right, narrow enough to leave the board readable. */}

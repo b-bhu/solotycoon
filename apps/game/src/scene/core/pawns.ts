@@ -7,6 +7,7 @@
  */
 import * as THREE from "three";
 
+import { audio } from "../../lib/audio";
 import { DEPTH, tileTransform } from "./layout";
 import { BOX, MAT_PLAYER, MAT_PLAYER_DK, MAT_SKIN } from "./palette";
 
@@ -149,6 +150,8 @@ const HOP_BEAT_MS = 90;
 export async function movePawn(pawn: Pawn, n: number, boardLength: number): Promise<void> {
   for (let step = 0; step < n; step++) {
     const nextTile = (pawn.tile + 1) % boardLength;
+    // Sound rides the hop itself, so a long move builds tile by tile.
+    audio.hop(step, n);
     await hopOneTile(pawn, nextTile, boardLength);
     if (step < n - 1) {
       await new Promise((r) => setTimeout(r, HOP_BEAT_MS));

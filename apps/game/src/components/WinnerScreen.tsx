@@ -9,6 +9,7 @@
 import { useEffect, useRef } from "react";
 import { Animated, Easing, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
+import { audio } from "../lib/audio";
 import { GROUP_COLORS, type TileInfo } from "../lib/board";
 import { color, font, radius, SEAT_COLORS, spacing, type } from "../theme/paper";
 
@@ -55,6 +56,12 @@ export function WinnerScreen({
       easing: Easing.out(Easing.cubic),
       useNativeDriver: true,
     }).start();
+    // The flourish belongs to whoever is watching: a win for them, or the
+    // sag of watching someone else take it.
+    if (winner.isYou) audio.win();
+    else audio.lose();
+    // Deliberately mount-only — the result cannot change once decided.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enter]);
 
   const rise = enter.interpolate({ inputRange: [0, 1], outputRange: [28, 0] });

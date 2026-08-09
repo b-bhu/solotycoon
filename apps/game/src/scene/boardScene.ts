@@ -11,6 +11,7 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
+import { audio } from "../lib/audio";
 import { BOARD, RENT, PROP, RAIL, UTIL, TAX, CHANCE, CHEST, JAIL, PARK, GOTO, GO } from "./core/layout";
 import { buildBoard, type TileFace } from "./core/buildBoard";
 import {
@@ -293,6 +294,7 @@ export function mountBoardScene(el: HTMLElement, opts: MountOptions = {}): Board
 
   async function runDiceThrow(roll: [number, number]): Promise<void> {
     diceThrowing = true;
+    audio.dice();
     ensureLoopRunning();
     try {
       await throwDice(dice, roll);
@@ -325,6 +327,7 @@ export function mountBoardScene(el: HTMLElement, opts: MountOptions = {}): Board
         view.owners.forEach((seat, tile) => {
           if (seat !== null && prev.owners[tile] !== seat) {
             effects.flash(tile, seat);
+            audio.buy();
             ensureLoopRunning();
           }
         });
@@ -430,12 +433,26 @@ export function mountBoardScene(el: HTMLElement, opts: MountOptions = {}): Board
             effects.flash(tile, null);
             const fig = pawnPool.figure(seat);
             if (fig) effects.shake(fig);
+            audio.pay();
+          } else {
+            // Landing on GO is its own moment, not just money arriving.
+            if (tile === 0) audio.passGo();
+            else audio.receive();
           }
         }
         ensureLoopRunning();
       };
       if (moveDelay > 0) window.setTimeout(playMoney, moveDelay + MONEY_BEAT_MS);
       else playMoney();
+    }
+
+    // Going to jail gets its own sound, after the piece has been carried
+    // there — the clang should land with the arrival.
+    if (prev) {
+      const jailed = view.seats.some(
+        (s, i) => s.occupied && s.inJail && !prev.seats[i]?.inJail,
+      );
+      if (jailed) window.setTimeout(() => !disposed && audio.jail(), moveDelay);
     }
 
     // Lift whoever is up, so the board itself says whose turn it is. Only
