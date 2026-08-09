@@ -14,6 +14,8 @@ export const color = {
   heroFaint: "#8d8172",
   heroBorder: "#4a3c30",
   heroChip: "rgba(242,236,224,0.1)",
+  /** Darkened backing for text floating over the 3D board. */
+  scrim: "rgba(36,26,20,0.72)",
 
   // Ivory paper surface (lobby / table cards), from board-greybox.html.
   paperBg: "#efe9dc",

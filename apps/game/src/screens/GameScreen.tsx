@@ -5,13 +5,15 @@ import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { ActionBar } from "../components/ActionBar";
 import { EventFeed } from "../components/EventFeed";
 import { PlayerCard } from "../components/PlayerCard";
+import { TileCard } from "../components/TileCard";
 import { TurnCountdown } from "../components/TurnCountdown";
+import { TxLedger } from "../components/TxLedger";
 import { useAuth } from "../auth/AuthProvider";
 import { BoardCanvas } from "../game/BoardCanvas";
 import { useBoardView } from "../hooks/useBoardView";
 import { useGame } from "../hooks/useGame";
 import { boardForTheme, seatLabel, themeFromGameId, THEMES } from "../lib/board";
-import { enumName } from "../lib/solana";
+import { enumName, UNOWNED } from "../lib/solana";
 import { color, font, radius, spacing, type } from "../theme/paper";
 
 /** A seat the creator has chosen but not yet committed to the chain. They
@@ -26,12 +28,13 @@ interface Props {
 
 export function GameScreen({ pda, onExit }: Props) {
   const { wallet, connect } = useAuth();
-  const { state, feed, onEr, busy, error, send, startAndDelegate } = useGame(pda, wallet);
+  const { state, feed, txs, onEr, busy, error, send, startAndDelegate } = useGame(pda, wallet);
   const boardView = useBoardView(state, wallet?.publicKey ?? null);
   const myKey = wallet?.publicKey ?? null;
 
   const [pendingBots, setPendingBots] = useState(0);
   const [copied, setCopied] = useState(false);
+  const [inspecting, setInspecting] = useState<number | null>(null);
 
   const action = useCallback(
     (run: () => Promise<unknown>) => () => {
@@ -97,6 +100,25 @@ export function GameScreen({ pda, onExit }: Props) {
   // Seats on chain plus the ones waiting to be committed by Start game.
   const totalSeats = state.seatCount + (inLobby ? pendingBots : 0);
 
+  // What the inspector needs to explain the rent actually in force: who owns
+  // the tile, whether they hold the whole colour group, and how many
+  // railroads they have. The program decides rent; this only describes it.
+  const inspectTile = inspecting !== null ? board[inspecting] : null;
+  const inspectOwner =
+    inspecting !== null && state.board[inspecting].owner !== UNOWNED
+      ? state.board[inspecting].owner
+      : null;
+  const sameGroup = (g: number | undefined) =>
+    g === undefined ? [] : board.map((t, i) => (t.group === g ? i : -1)).filter((i) => i >= 0);
+  const fullSet =
+    inspectOwner !== null && inspectTile?.kind === "property"
+      ? sameGroup(inspectTile.group).every((i) => state.board[i].owner === inspectOwner)
+      : false;
+  const railroadsOwned =
+    inspectOwner !== null
+      ? sameGroup(8).filter((i) => state.board[i].owner === inspectOwner).length
+      : 0;
+
   return (
     <View style={styles.root}>
       {/* The board fills the whole screen — the design's full-bleed stage. */}
@@ -105,6 +127,7 @@ export function GameScreen({ pda, onExit }: Props) {
           view={boardView}
           cameraMode={spectating ? "flat" : "tilted"}
           interactive
+          onTileTap={setInspecting}
           style={styles.boardCanvas}
         />
       </View>
@@ -183,6 +206,25 @@ export function GameScreen({ pda, onExit }: Props) {
         <EventFeed lines={feed} />
       </View>
 
+      {/* Tile inspector — opened by tapping a tile on the board. */}
+      {inspectTile && (
+        <View style={styles.inspector} pointerEvents="box-none">
+          <TileCard
+            tile={inspectTile}
+            ownerSeat={inspectOwner}
+            ownerName={inspectOwner !== null ? boardView.seats[inspectOwner].name : null}
+            fullSet={fullSet}
+            railroadsOwned={railroadsOwned}
+            onClose={() => setInspecting(null)}
+          />
+        </View>
+      )}
+
+      {/* Every move is a real transaction — show them, bottom left. */}
+      <View style={styles.ledger} pointerEvents="box-none">
+        <TxLedger txs={txs} />
+      </View>
+
       {/* Actions dock to the bottom, within thumb reach. */}
       <View style={styles.bottomBar} pointerEvents="box-none">
         {error && <Text style={styles.error}>{error}</Text>}
@@ -239,6 +281,16 @@ const styles = StyleSheet.create({
     right: spacing.lg,
     width: 260,
     gap: spacing.sm,
+  },
+  inspector: {
+    position: "absolute",
+    top: 56,
+    left: spacing.lg,
+  },
+  ledger: {
+    position: "absolute",
+    left: spacing.lg,
+    bottom: 84,
   },
   bottomBar: {
     position: "absolute",

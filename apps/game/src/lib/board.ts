@@ -27,6 +27,11 @@ export interface TileInfo {
   price: number;
   /** Color-group hex for property bands; undefined for specials. */
   color?: string;
+  /** Base rent, before the full-set doubling. Ownable tiles only. */
+  rent?: number;
+  /** Color-group index, for working out whether a set is complete.
+   *  8 = railroads, 9 = utilities, matching the program. */
+  group?: number;
 }
 
 export const GROUP_COLORS = [
@@ -132,6 +137,22 @@ const PRICES = {
   railroad: 200,
   utility: 150,
 };
+/** Base rent per street, same order as PRICES.streets. Mirrors BOARD in
+ *  programs/solotycoon/src/constants.rs — the program is authoritative; this
+ *  copy exists only so the tile inspector can explain the rules. */
+const STREET_RENTS = [2, 4, 6, 6, 8, 10, 10, 12, 14, 14, 16, 18, 18, 20, 22, 22, 24, 26, 26, 28, 35, 50];
+
+/** Rules the inspector quotes, mirroring the program's constants. */
+export const RULES = {
+  goSalary: 200,
+  jailFine: 50,
+  maxJailTurns: 3,
+  railroadRentPer: 25,
+  utilityMultOne: 4,
+  utilityMultBoth: 10,
+  chanceFee: 50,
+  chestPayout: 50,
+} as const;
 const STREET_POSITIONS = [1, 3, 6, 8, 9, 11, 13, 14, 16, 18, 19, 21, 23, 24, 26, 27, 29, 31, 32, 34, 37, 39];
 const STREET_GROUPS = [0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4, 5, 5, 5, 6, 6, 6, 7, 7];
 const RAILROAD_POSITIONS = [5, 15, 25, 35];
@@ -161,10 +182,18 @@ function buildBoard(spec: ThemeSpec): TileInfo[] {
       kind: "property",
       price: PRICES.streets[i],
       color: GROUP_COLORS[STREET_GROUPS[i]],
+      rent: STREET_RENTS[i],
+      group: STREET_GROUPS[i],
     };
   });
   RAILROAD_POSITIONS.forEach((pos, i) => {
-    tiles[pos] = { name: spec.railroads[i], short: "🚂", kind: "railroad", price: PRICES.railroad };
+    tiles[pos] = {
+      name: spec.railroads[i],
+      short: "🚂",
+      kind: "railroad",
+      price: PRICES.railroad,
+      group: 8,
+    };
   });
   UTILITY_POSITIONS.forEach((pos, i) => {
     tiles[pos] = {
@@ -172,6 +201,7 @@ function buildBoard(spec: ThemeSpec): TileInfo[] {
       short: i === 0 ? "⚡" : "💧",
       kind: "utility",
       price: PRICES.utility,
+      group: 9,
     };
   });
   return tiles;

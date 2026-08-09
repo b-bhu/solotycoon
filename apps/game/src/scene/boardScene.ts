@@ -35,6 +35,12 @@ import type { BoardSceneApi, BoardView, CameraMode, MountOptions } from "./types
 
 const BOARD_LENGTH = BOARD.length;
 
+/** How long the dice tumble before they read as settled (see core/dice.ts). */
+const DICE_SETTLE_MS = 900;
+/** A held beat after the dice land, so the number registers before the
+ *  piece leaves its tile. */
+const MOVE_BEAT_MS = 260;
+
 export function mountBoardScene(el: HTMLElement, opts: MountOptions = {}): BoardSceneApi {
   const { scene, renderer, root, centreMat } = buildSceneRig(el);
   const anisotropy = renderer.capabilities.getMaxAnisotropy();
@@ -85,6 +91,9 @@ export function mountBoardScene(el: HTMLElement, opts: MountOptions = {}): Board
   // --- Render-on-demand loop ------------------------------------------------
   let rafId: number | null = null;
   let disposed = false;
+  /** Moves waiting on the dice to settle, keyed by seat, so a newer update
+   *  can cancel one that hasn't started. */
+  const pendingMoves = new Map<number, number>();
 
   function renderOnce(): void {
     if (disposed) return;
@@ -264,19 +273,6 @@ export function mountBoardScene(el: HTMLElement, opts: MountOptions = {}): Board
     // winner is decided, so the banker's stage visibly changes at game end.
     setCentre(view.status === "ended" ? "bold" : view.phase === "awaitingBuyDecision" ? "soft" : "plain");
 
-    // Pawns: occupied seats show/hide, tile changes animate.
-    const animate = !!prev; // never animate the very first paint
-    let anyMoved = false;
-    for (let seat = 0; seat < view.seats.length; seat++) {
-      const s = view.seats[seat];
-      const prevSeat = prev?.seats[seat];
-      const tileChanged = !prevSeat || prevSeat.tile !== s.tile;
-      const p = pawnPool.reconcile(seat, s.occupied, s.name, s.colorIndex, s.tile, animate && tileChanged);
-      if (tileChanged) anyMoved = true;
-      void p;
-    }
-    if (anyMoved) ensureLoopRunning();
-
     // Dice: a new lastRoll (by value, not reference) throws them.
     const prevRoll = prev?.lastRoll ?? null;
     const rollChanged =
@@ -285,6 +281,48 @@ export function mountBoardScene(el: HTMLElement, opts: MountOptions = {}): Board
     if (rollChanged && view.lastRoll) {
       void runDiceThrow(view.lastRoll);
     }
+
+    // Pawns: occupied seats show/hide, tile changes animate.
+    //
+    // A move that follows a roll waits for the dice to settle first. Chain
+    // state arrives in a single update, so without this the dice tumble and
+    // the pawn hops at the same instant — you never see what you rolled
+    // before the piece has already moved. The delay is presentation only:
+    // the chain is authoritative and already has the final position.
+    const animate = !!prev; // never animate the very first paint
+    let anyMoved = false;
+    const moveDelay = rollChanged ? DICE_SETTLE_MS + MOVE_BEAT_MS : 0;
+
+    for (let seat = 0; seat < view.seats.length; seat++) {
+      const s = view.seats[seat];
+      const prevSeat = prev?.seats[seat];
+      const tileChanged = !prevSeat || prevSeat.tile !== s.tile;
+      const shouldAnimate = animate && tileChanged;
+      if (tileChanged) anyMoved = true;
+
+      // A newer update supersedes a move that hasn't started yet — otherwise
+      // a fast second roll would leave a stale timer to fire afterwards and
+      // snap the pawn to a tile it has already left.
+      const queued = pendingMoves.get(seat);
+      if (queued !== undefined) {
+        window.clearTimeout(queued);
+        pendingMoves.delete(seat);
+      }
+
+      if (shouldAnimate && moveDelay > 0) {
+        const args = [seat, s.occupied, s.name, s.colorIndex, s.tile] as const;
+        const timer = window.setTimeout(() => {
+          pendingMoves.delete(seat);
+          if (disposed) return;
+          void pawnPool.reconcile(...args, true);
+          ensureLoopRunning();
+        }, moveDelay);
+        pendingMoves.set(seat, timer);
+      } else {
+        void pawnPool.reconcile(seat, s.occupied, s.name, s.colorIndex, s.tile, shouldAnimate);
+      }
+    }
+    if (anyMoved) ensureLoopRunning();
 
     renderOnce();
   }
@@ -305,6 +343,8 @@ export function mountBoardScene(el: HTMLElement, opts: MountOptions = {}): Board
 
   function dispose(): void {
     disposed = true;
+    pendingMoves.forEach((timer) => window.clearTimeout(timer));
+    pendingMoves.clear();
     if (rafId !== null) cancelAnimationFrame(rafId);
     window.removeEventListener("resize", resize);
     resizeObserver?.disconnect();

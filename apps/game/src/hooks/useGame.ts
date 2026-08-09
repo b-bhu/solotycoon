@@ -25,6 +25,33 @@ import { GameWallet } from "../lib/wallet";
 
 const CRANK_COOLDOWN_MS = 1_500;
 
+/** How many recent transactions the on-screen ledger keeps. */
+const TX_LOG_LIMIT = 8;
+
+/** One transaction this client sent, for the on-screen ledger. */
+export interface GameTx {
+  /** The instruction, in human terms ("Roll dice"). */
+  label: string;
+  signature: string;
+  /** Rollup transactions have their own explorer; base-layer ones don't. */
+  onEr: boolean;
+}
+
+/** Instruction name → what to call it on screen. */
+const TX_LABELS: Record<string, string> = {
+  rollDice: "Roll dice",
+  buyProperty: "Buy property",
+  endTurn: "End turn",
+  payBail: "Pay bail",
+  playBotTurn: "Bot turn",
+  forceSkip: "Force skip",
+  settleGame: "Settle to Solana",
+  addBot: "Add bot",
+  startGame: "Start game",
+};
+
+const txLabel = (method: string) => TX_LABELS[method] ?? method;
+
 function narrate(prev: GameState | null, next: GameState): string[] {
   const lines: string[] = [];
   if (!prev) return lines;
@@ -78,6 +105,13 @@ export function useGame(pda: PublicKey, wallet: GameWallet | null) {
   const [onEr, setOnEr] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [txs, setTxs] = useState<GameTx[]>([]);
+
+  /** Records a landed transaction for the on-screen ledger. Newest first,
+   *  capped — this is a live ticker, not a full history. */
+  const recordTx = useCallback((label: string, signature: string, er: boolean) => {
+    setTxs((old) => [{ label, signature, onEr: er }, ...old].slice(0, TX_LOG_LIMIT));
+  }, []);
 
   const programRef = useRef<Program | null>(null);
   const prevStateRef = useRef<GameState | null>(null);
@@ -209,7 +243,11 @@ export function useGame(pda: PublicKey, wallet: GameWallet | null) {
             }
           : accounts;
 
-        await (program.methods as any)[method](...args).accountsPartial(finalAccounts).rpc();
+        const sig = await (program.methods as any)
+          [method](...args)
+          .accountsPartial(finalAccounts)
+          .rpc();
+        recordTx(txLabel(method), sig, onEr);
       } catch (e) {
         // `.message` is unreliable here — see describeTxError. The console
         // gets the full logs; the UI gets the program's own reason.
@@ -220,7 +258,7 @@ export function useGame(pda: PublicKey, wallet: GameWallet | null) {
         setBusy(false);
       }
     },
-    [wallet, gameplayProgram, walletProgram],
+    [wallet, gameplayProgram, walletProgram, recordTx, onEr],
   );
 
   /**
@@ -261,7 +299,7 @@ export function useGame(pda: PublicKey, wallet: GameWallet | null) {
             .instruction(),
         );
 
-        await (program.methods as any)
+        const sig = await (program.methods as any)
           .startGame()
           .accountsPartial({ game: pda, creator })
           // add_bot instructions must run BEFORE start_game, which is why the
@@ -269,6 +307,7 @@ export function useGame(pda: PublicKey, wallet: GameWallet | null) {
           .preInstructions(ixs.slice(0, botsToAdd))
           .postInstructions(ixs.slice(botsToAdd))
           .rpc();
+        recordTx("Start game", sig, false);
       } catch (e) {
         logTxError("startAndDelegate", e);
         setError(describeTxError(e));
@@ -277,7 +316,7 @@ export function useGame(pda: PublicKey, wallet: GameWallet | null) {
         setBusy(false);
       }
     },
-    [wallet, pda, walletProgram],
+    [wallet, pda, walletProgram, recordTx],
   );
 
   // Auto-crank: bot turns and blown deadlines. Every connected client does
@@ -307,16 +346,18 @@ export function useGame(pda: PublicKey, wallet: GameWallet | null) {
 
         if (isBot && phase === "awaitingRoll") {
           lastCrankRef.current = Date.now();
-          await (crankProgram.methods as any)
+          const sig = await (crankProgram.methods as any)
             .playBotTurn()
             .accountsPartial({ game: pda, cranker })
             .rpc();
+          recordTx(txLabel("playBotTurn"), sig, true);
         } else if (!isBot && deadlineBlown) {
           lastCrankRef.current = Date.now();
-          await (crankProgram.methods as any)
+          const sig = await (crankProgram.methods as any)
             .forceSkip()
             .accountsPartial({ game: pda, cranker })
             .rpc();
+          recordTx(txLabel("forceSkip"), sig, true);
         }
       } catch (e) {
         // Losing the race to another client is normal and expected, so this
@@ -328,7 +369,7 @@ export function useGame(pda: PublicKey, wallet: GameWallet | null) {
     }, 1_000);
     return () => clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state ? enumName(state.status) : "none", pda.toBase58(), wallet, gameplayProgram]);
+  }, [state ? enumName(state.status) : "none", pda.toBase58(), wallet, gameplayProgram, recordTx]);
 
-  return { state, feed, onEr, busy, error, send, startAndDelegate, sessionReady };
+  return { state, feed, txs, onEr, busy, error, send, startAndDelegate, sessionReady };
 }
