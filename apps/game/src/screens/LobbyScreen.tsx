@@ -23,6 +23,7 @@ import {
   makeProgram,
 } from "../lib/solana";
 import { GameWallet } from "../lib/wallet";
+import { color, font, radius, spacing, type } from "../theme/paper";
 
 interface Props {
   wallet: GameWallet;
@@ -117,22 +118,27 @@ export function LobbyScreen({ wallet, onOpenGame }: Props) {
 
   return (
     <ScrollView style={styles.root} contentContainerStyle={styles.content}>
-      <Text style={styles.title}>SOLOTYCOON</Text>
+      <Text style={styles.eyebrow}>Devnet · connected</Text>
+      <Text style={styles.title}>Table</Text>
       <Text style={styles.subtitle}>on-chain monopoly · solana devnet + magicblock ER</Text>
 
       <View style={styles.card}>
-        <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
+        <View style={styles.walletRow}>
           <Text style={styles.label}>Your wallet · {label}</Text>
           {logout && (
             <Pressable onPress={logout}>
-              <Text style={[styles.label, { color: "#ff5c8a" }]}>log out</Text>
+              <Text style={[styles.label, styles.logoutText]}>log out</Text>
             </Pressable>
           )}
         </View>
         <Text style={styles.mono}>{wallet.publicKey.toBase58()}</Text>
         <Text style={styles.balance}>{balance === null ? "…" : `${balance.toFixed(3)} SOL`}</Text>
         <Pressable style={styles.button} onPress={airdrop} disabled={busy !== null}>
-          {busy === "airdrop" ? <ActivityIndicator /> : <Text style={styles.buttonText}>Airdrop 1 SOL</Text>}
+          {busy === "airdrop" ? (
+            <ActivityIndicator color={color.ink} />
+          ) : (
+            <Text style={styles.buttonText}>Airdrop 1 SOL</Text>
+          )}
         </Pressable>
         {balance !== null && balance < 0.002 && (
           <>
@@ -167,12 +173,24 @@ export function LobbyScreen({ wallet, onOpenGame }: Props) {
               onPress={() => setTheme(t.id)}
             >
               <Text style={styles.themeFlag}>{t.flag}</Text>
-              <Text style={styles.buttonText}>{t.name}</Text>
+              <Text
+                style={[styles.buttonText, theme === t.id && styles.buttonTextOnDark]}
+              >
+                {t.name}
+              </Text>
             </Pressable>
           ))}
         </View>
-        <Pressable style={[styles.button, styles.primary]} onPress={createGame} disabled={busy !== null}>
-          {busy === "create" ? <ActivityIndicator /> : <Text style={styles.buttonText}>+ Create Game</Text>}
+        <Pressable
+          style={[styles.button, styles.primary]}
+          onPress={createGame}
+          disabled={busy !== null}
+        >
+          {busy === "create" ? (
+            <ActivityIndicator color={color.primaryText} />
+          ) : (
+            <Text style={styles.buttonTextOnPrimary}>+ New table</Text>
+          )}
         </Pressable>
       </View>
 
@@ -196,9 +214,11 @@ export function LobbyScreen({ wallet, onOpenGame }: Props) {
               disabled={busy !== null}
             >
               {busy === pda.toBase58() ? (
-                <ActivityIndicator />
+                <ActivityIndicator color={seated ? color.ink : color.primaryText} />
               ) : (
-                <Text style={styles.buttonText}>{seated ? "Open" : "Join"}</Text>
+                <Text style={seated ? styles.buttonText : styles.buttonTextOnPrimary}>
+                  {seated ? "Open" : "Join"}
+                </Text>
               )}
             </Pressable>
           </View>
@@ -216,7 +236,7 @@ export function LobbyScreen({ wallet, onOpenGame }: Props) {
             {state.seatCount} players · {pda.toBase58().slice(0, 8)}…
           </Text>
           <Pressable style={styles.button} onPress={() => onOpenGame(pda)} disabled={busy !== null}>
-            <Text style={styles.buttonText}>👁 Watch live</Text>
+            <Text style={styles.buttonText}>Watch live</Text>
           </Pressable>
         </View>
       ))}
@@ -227,32 +247,42 @@ export function LobbyScreen({ wallet, onOpenGame }: Props) {
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: "#0b0e1a" },
-  content: { padding: 24, maxWidth: 560, width: "100%", alignSelf: "center", gap: 12 },
-  title: { color: "#fff", fontSize: 34, fontWeight: "900", letterSpacing: 4 },
-  subtitle: { color: "#8a93b5", marginBottom: 12 },
-  card: { backgroundColor: "#141a30", borderRadius: 12, padding: 16, gap: 8 },
-  label: { color: "#8a93b5", fontSize: 12 },
-  rowTitle: { color: "#fff", fontSize: 15, fontWeight: "800" },
-  mono: { color: "#e6e9f5", fontFamily: "monospace" as never, fontSize: 12 },
-  balance: { color: "#7cff6b", fontSize: 20, fontWeight: "700" },
-  button: { backgroundColor: "#26304f", borderRadius: 8, padding: 12, alignItems: "center" },
-  primary: { backgroundColor: "#3d5afe" },
-  buttonText: { color: "#fff", fontWeight: "700" },
-  themeRow: { flexDirection: "row", gap: 8 },
+  root: { flex: 1, backgroundColor: color.paperBg },
+  content: { padding: spacing.xl, maxWidth: 560, width: "100%", alignSelf: "center", gap: spacing.md },
+  eyebrow: {
+    color: color.muted,
+    fontSize: type.micro,
+    letterSpacing: 2,
+    textTransform: "uppercase",
+  },
+  title: { color: color.ink, fontFamily: font.serif, fontSize: type.display - 24, fontWeight: "700" },
+  subtitle: { color: color.muted, marginBottom: spacing.sm, fontSize: type.small },
+  card: { backgroundColor: color.paperPanel, borderRadius: radius.lg, padding: spacing.lg, gap: spacing.sm },
+  walletRow: { flexDirection: "row", justifyContent: "space-between" },
+  label: { color: color.muted, fontSize: type.small },
+  logoutText: { color: color.primary },
+  rowTitle: { color: color.ink, fontSize: type.label + 2, fontWeight: "800" },
+  mono: { color: color.ink, fontFamily: "monospace" as never, fontSize: type.small },
+  balance: { color: color.ink, fontSize: type.h2, fontWeight: "700" },
+  button: { backgroundColor: color.paperCard, borderRadius: radius.md, padding: spacing.md, alignItems: "center" },
+  primary: { backgroundColor: color.primary },
+  buttonText: { color: color.ink, fontWeight: "700" },
+  buttonTextOnPrimary: { color: color.primaryText, fontWeight: "700" },
+  buttonTextOnDark: { color: color.paperPanel },
+  themeRow: { flexDirection: "row", gap: spacing.sm },
   themeChip: {
     flex: 1,
-    backgroundColor: "#26304f",
-    borderRadius: 10,
-    padding: 10,
+    backgroundColor: color.paperCard,
+    borderRadius: radius.lg,
+    padding: spacing.sm + 2,
     alignItems: "center",
-    gap: 4,
+    gap: spacing.xs,
     borderWidth: 2,
     borderColor: "transparent",
   },
-  themeChipActive: { borderColor: "#3d5afe", backgroundColor: "#1d2542" },
+  themeChipActive: { borderColor: color.ink, backgroundColor: color.ink },
   themeFlag: { fontSize: 22 },
-  section: { color: "#fff", fontSize: 18, fontWeight: "800", marginTop: 16 },
-  hint: { color: "#8a93b5", fontSize: 12 },
-  error: { color: "#ff5c8a", fontSize: 12 },
+  section: { color: color.ink, fontSize: type.h2 - 2, fontWeight: "800", marginTop: spacing.lg },
+  hint: { color: color.muted, fontSize: type.small },
+  error: { color: color.error, fontSize: type.small },
 });

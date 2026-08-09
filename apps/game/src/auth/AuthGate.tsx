@@ -66,12 +66,18 @@ class PrivySolanaWallet implements GameWallet {
   }
 }
 
-function PrivyGateInner({ children }: { children: ReactNode }) {
+function PrivyGateInner({
+  children,
+  initialGuest,
+}: {
+  children: ReactNode;
+  initialGuest?: boolean;
+}) {
   const { ready, authenticated, user, logout } = usePrivy();
   const { login } = useLogin();
   const { wallets } = useWallets();
   const { signTransaction } = useSignTransaction();
-  const [guest, setGuest] = useState(false);
+  const [guest, setGuest] = useState(initialGuest ?? false);
 
   const session = useMemo<AuthSession | null>(() => {
     if (guest) {
@@ -116,7 +122,14 @@ function PrivyGateInner({ children }: { children: ReactNode }) {
   );
 }
 
-export function AuthGate({ children }: { children: ReactNode }) {
+export function AuthGate({
+  children,
+  initialGuest,
+}: {
+  children: ReactNode;
+  /** Skip straight to the guest burner wallet — used by "Watch a table". */
+  initialGuest?: boolean;
+}) {
   if (!APP_ID) {
     // No Privy configured: straight to a burner wallet.
     const session: AuthSession = { wallet: BurnerWallet.load(), label: "burner" };
@@ -132,7 +145,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
         },
       }}
     >
-      <PrivyGateInner>{children}</PrivyGateInner>
+      <PrivyGateInner initialGuest={initialGuest}>{children}</PrivyGateInner>
     </PrivyProvider>
   );
 }
