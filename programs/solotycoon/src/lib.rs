@@ -11,7 +11,7 @@ pub use constants::*;
 pub use instructions::*;
 pub use state::*;
 
-declare_id!("6Z1eByoDtZdHZnSnQCri6xNhZD6U1tcUMe98A2kz3kQt");
+declare_id!("8haM9u3dYgHJMikBg1J5wbBquRTQecVvrtabMGPMqcES");
 
 #[ephemeral]
 #[program]

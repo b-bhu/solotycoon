@@ -191,6 +191,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         embeddedWallets: {
           solana: { createOnLogin: "all-users" },
           ethereum: { createOnLogin: "off" },
+          // Belt and braces alongside session keys. Session keys remove the
+          // prompt for gameplay; this removes Privy's own confirmation modal
+          // for the few wallet-level actions that remain (create, start,
+          // delegate), so an embedded-wallet player is never interrupted.
+          // External wallets still prompt — that's their extension, not us.
+          showWalletUIs: false,
         },
       }}
     >

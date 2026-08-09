@@ -104,13 +104,18 @@ function createSessionIx(
   token: PublicKey,
   validUntil: number,
 ): TransactionInstruction {
-  // Args: top_up: Option<bool>, valid_until: Option<i64>, lamports: Option<u64>
-  const data = Buffer.alloc(8 + 2 + 9 + 9);
+  // Anchor args for create_session_v2, in declaration order:
+  //   top_up: Option<bool>, valid_until: Option<i64>, lamports: Option<u64>
+  // Each Option is a 1-byte tag (0 = None, 1 = Some) followed by the value
+  // only when present. Encoding the tag but omitting/misplacing a value
+  // silently shifts every later field — which is how valid_until once
+  // decoded as a nonsense timestamp.
+  const data = Buffer.alloc(8 + (1 + 1) + (1 + 8) + (1 + 8));
   let o = 0;
   Buffer.from(CREATE_SESSION_V2_IX).copy(data, o);
   o += 8;
   data.writeUInt8(1, o++); // Some(top_up)
-  data.writeUInt8(1, o++); // true — fund the signer
+  data.writeUInt8(1, o++); // true — fund the session signer
   data.writeUInt8(1, o++); // Some(valid_until)
   data.writeBigInt64LE(BigInt(validUntil), o);
   o += 8;

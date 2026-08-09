@@ -4,7 +4,7 @@
 
 Built for the MagicBlock Solana Blitz v7 hackathon (Aug 2026).
 
-- **Program (devnet):** `6Z1eByoDtZdHZnSnQCri6xNhZD6U1tcUMe98A2kz3kQt`
+- **Program (devnet):** `8haM9u3dYgHJMikBg1J5wbBquRTQecVvrtabMGPMqcES`
 - Zero servers. A program + a static web client. Nothing else runs anywhere.
 
 ## Why this exists
@@ -26,6 +26,7 @@ Everything a game backend normally does has an on-chain answer here:
 | Bot opponents | **Bot brains live in the program.** When it's a bot's turn, any player's client sends a permissionless `play_bot_turn` crank and the chain computes the move |
 | AFK protection | Turn deadlines on-chain; anyone may `force_skip` an expired turn |
 | Dice | Seeded xorshift remixed with clock entropy, isolated behind one function (VRF-swappable) |
+| Wallet popups | **Session keys.** One signature at your first action authorizes a temporary key — scoped to this program, 2h expiry — that signs every roll, purchase and bot crank locally. A full match costs one prompt, not thirty |
 
 A finished game can even be driven to completion by strangers cranking
 `force_skip` — the match doesn't need its own players present.
@@ -41,8 +42,8 @@ Trading, auctions, and mortgages are future work.
 
 ```
 ┌──────────── static web client (Expo / React Native Web) ────────────┐
-│ Privy Google login → embedded wallet · burner-wallet guest mode     │
-│ silent devnet auto-airdrop · three.js Art Deco board                │
+│ Privy login (email · Google · Solana wallet) → embedded wallet      │
+│ session keys · silent devnet airdrop · three.js Art Deco board      │
 └──────────────┬──────────────────────────────────────────────────────┘
                │ transactions + account subscriptions
    ┌───────────┴───────────┐            ┌─────────────────────────┐
@@ -73,8 +74,9 @@ anchor test                 # 20 tests: rules engine + LiteSVM integration
 cd apps/game && pnpm web    # client on http://localhost:8081 (devnet)
 ```
 
-Optional: `cp apps/game/.env.example apps/game/.env` and add a Privy App ID for
-Google login; without it the app runs in guest (burner wallet) mode.
+Set `EXPO_PUBLIC_PRIVY_APP_ID` in `apps/game/.env` (see `.env.example`) to enable
+login. The lobby and any match are fully browsable without connecting — a wallet
+is only needed to take a seat.
 
 ```bash
 pnpm smoke:er               # full live match on the devnet ER from the CLI
@@ -82,6 +84,6 @@ pnpm smoke:er               # full live match on the devnet ER from the CLI
 
 ## Country boards
 
-One on-chain economy, many worlds: the creator picks US / Japan / India at
-table-creation; the choice rides in the game id and every client renders the
-same city's street names. Adding a country is a client-side name list.
+One on-chain economy, many worlds: a country theme rides in the game id, so
+every client renders the same city's street names from one on-chain layout.
+US ships today; Japan and India are built and parked behind a hidden picker.
