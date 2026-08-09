@@ -6,60 +6,62 @@ import { ActionBar } from "../components/ActionBar";
 import { EventFeed } from "../components/EventFeed";
 import { PlayerCard } from "../components/PlayerCard";
 import { TurnCountdown } from "../components/TurnCountdown";
+import { useAuth } from "../auth/AuthProvider";
 import { BoardCanvas } from "../game/BoardCanvas";
 import { useBoardView } from "../hooks/useBoardView";
 import { useGame } from "../hooks/useGame";
 import { boardForTheme, themeFromGameId, THEMES } from "../lib/board";
 import { enumName } from "../lib/solana";
-import { GameWallet } from "../lib/wallet";
 import { color, font, radius, spacing, type } from "../theme/paper";
 
 interface Props {
   pda: PublicKey;
-  wallet: GameWallet;
   onExit: () => void;
 }
 
-export function GameScreen({ pda, wallet, onExit }: Props) {
+export function GameScreen({ pda, onExit }: Props) {
+  const { wallet, connect } = useAuth();
   const { state, feed, onEr, busy, error, send } = useGame(pda, wallet);
   const { height: windowHeight } = useWindowDimensions();
-  const boardView = useBoardView(state, wallet.publicKey);
+  const boardView = useBoardView(state, wallet?.publicKey ?? null);
+  const myKey = wallet?.publicKey ?? null;
 
-  const addBot = useCallback(
-    () => send("addBot", { game: pda, creator: wallet.publicKey }),
-    [send, pda, wallet.publicKey],
-  );
+  const addBot = useCallback(() => {
+    if (!myKey) return connect();
+    return send("addBot", { game: pda, creator: myKey });
+  }, [send, pda, myKey, connect]);
   const startGame = useCallback(async () => {
-    await send("startGame", { game: pda, creator: wallet.publicKey });
-    await send("delegateGame", { payer: wallet.publicKey, game: pda }, [state?.gameId]);
-  }, [send, pda, wallet.publicKey, state?.gameId]);
-  const rollDice = useCallback(
-    () => send("rollDice", { game: pda, player: wallet.publicKey }),
-    [send, pda, wallet.publicKey],
-  );
-  const payBail = useCallback(
-    () => send("payBail", { game: pda, player: wallet.publicKey }),
-    [send, pda, wallet.publicKey],
-  );
-  const buyProperty = useCallback(
-    () => send("buyProperty", { game: pda, player: wallet.publicKey }),
-    [send, pda, wallet.publicKey],
-  );
-  const endTurn = useCallback(
-    () => send("endTurn", { game: pda, player: wallet.publicKey }),
-    [send, pda, wallet.publicKey],
-  );
-  const settleGame = useCallback(
-    () => send("settleGame", { payer: wallet.publicKey, game: pda }),
-    [send, pda, wallet.publicKey],
-  );
+    if (!myKey) return connect();
+    await send("startGame", { game: pda, creator: myKey });
+    await send("delegateGame", { payer: myKey, game: pda }, [state?.gameId]);
+  }, [send, pda, myKey, state?.gameId, connect]);
+  const rollDice = useCallback(() => {
+    if (!myKey) return connect();
+    return send("rollDice", { game: pda, player: myKey });
+  }, [send, pda, myKey, connect]);
+  const payBail = useCallback(() => {
+    if (!myKey) return connect();
+    return send("payBail", { game: pda, player: myKey });
+  }, [send, pda, myKey, connect]);
+  const buyProperty = useCallback(() => {
+    if (!myKey) return connect();
+    return send("buyProperty", { game: pda, player: myKey });
+  }, [send, pda, myKey, connect]);
+  const endTurn = useCallback(() => {
+    if (!myKey) return connect();
+    return send("endTurn", { game: pda, player: myKey });
+  }, [send, pda, myKey, connect]);
+  const settleGame = useCallback(() => {
+    if (!myKey) return connect();
+    return send("settleGame", { payer: myKey, game: pda });
+  }, [send, pda, myKey, connect]);
 
   const mySeat = useMemo(() => {
-    if (!state) return -1;
+    if (!state || !myKey) return -1;
     return state.seats.findIndex(
-      (s) => enumName(s.kind) === "human" && s.player.equals(wallet.publicKey),
+      (s) => enumName(s.kind) === "human" && s.player.equals(myKey),
     );
-  }, [state, wallet.publicKey]);
+  }, [state, myKey]);
 
   if (!state || !boardView) {
     return (
@@ -74,7 +76,7 @@ export function GameScreen({ pda, wallet, onExit }: Props) {
   const theme = THEMES[themeFromGameId(state.gameId)];
   const status = enumName(state.status);
   const phase = enumName(state.phase);
-  const isCreator = state.creator.equals(wallet.publicKey);
+  const isCreator = !!myKey && state.creator.equals(myKey);
   const spectating = mySeat === -1;
   const myTurn = status === "active" && !spectating && state.turn === mySeat;
   const currentSeat = state.seats[state.turn];
@@ -139,7 +141,9 @@ export function GameScreen({ pda, wallet, onExit }: Props) {
             <Text style={styles.hint}>Waiting for creator to start…</Text>
           )}
           {spectating && status === "lobby" && (
-            <Text style={styles.hint}>Join from the lobby to play.</Text>
+            <Text style={styles.hint}>
+              {myKey ? "Join from the lobby to play." : "Connect from the lobby to take a seat."}
+            </Text>
           )}
 
           <ActionBar

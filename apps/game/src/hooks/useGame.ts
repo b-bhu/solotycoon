@@ -16,8 +16,10 @@ import {
   GameState,
   getDelegationStatus,
   makeProgram,
+  readOnlyProgram,
   UNOWNED,
 } from "../lib/solana";
+import { ensureSession, sessionWallet, type GameSession } from "../lib/session";
 import { GameWallet } from "../lib/wallet";
 
 const CRANK_COOLDOWN_MS = 1_500;
@@ -70,7 +72,7 @@ function narrate(prev: GameState | null, next: GameState): string[] {
   return lines;
 }
 
-export function useGame(pda: PublicKey, wallet: GameWallet) {
+export function useGame(pda: PublicKey, wallet: GameWallet | null) {
   const [state, setState] = useState<GameState | null>(null);
   const [feed, setFeed] = useState<string[]>([]);
   const [onEr, setOnEr] = useState(false);
@@ -80,6 +82,28 @@ export function useGame(pda: PublicKey, wallet: GameWallet) {
   const programRef = useRef<Program | null>(null);
   const prevStateRef = useRef<GameState | null>(null);
   const lastCrankRef = useRef(0);
+  // The session key signs gameplay locally, so rolls/buys/cranks never
+  // prompt the wallet. Created lazily on the first action of a match.
+  const sessionRef = useRef<GameSession | null>(null);
+  const [sessionReady, setSessionReady] = useState(false);
+
+  /** Session-backed program for gameplay; falls back to the wallet program
+   *  if a session couldn't be created (the game stays playable, with
+   *  prompts, rather than breaking). */
+  const gameplayProgram = useCallback(async (): Promise<Program | null> => {
+    const program = programRef.current;
+    if (!program || !wallet) return program;
+    if (!sessionRef.current) {
+      try {
+        sessionRef.current = await ensureSession(wallet);
+        setSessionReady(true);
+      } catch (e) {
+        setError(e instanceof Error ? e.message : String(e));
+        return program;
+      }
+    }
+    return makeProgram(program.provider.connection, sessionWallet(sessionRef.current));
+  }, [wallet]);
 
   const applyUpdate = useCallback((next: GameState) => {
     setFeed((old) => [...narrate(prevStateRef.current, next), ...old].slice(0, 12));
@@ -102,7 +126,7 @@ export function useGame(pda: PublicKey, wallet: GameWallet) {
       const delegated = status.isDelegated && !!fqdn;
       connection = delegated ? new Connection(fqdn!, "confirmed") : baseConnection;
       setOnEr(delegated);
-      const program = makeProgram(connection, wallet);
+      const program = wallet ? makeProgram(connection, wallet) : readOnlyProgram();
       programRef.current = program;
 
       const info = await connection.getAccountInfo(pda, "processed");
@@ -143,21 +167,37 @@ export function useGame(pda: PublicKey, wallet: GameWallet) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pda.toBase58(), onEr]);
 
+  /** Instructions that accept a session key. Everything else (creating a
+   *  table, starting it, delegating) is a wallet-level act and keeps its
+   *  prompt on purpose. */
+  const SESSION_METHODS = new Set(["rollDice", "buyProperty", "endTurn", "payBail"]);
+
   const send = useCallback(
     async (method: string, accounts: Record<string, PublicKey>, args: unknown[] = []) => {
-      const program = programRef.current;
-      if (!program) return;
+      if (!wallet) return;
       setBusy(true);
       setError(null);
       try {
-        await (program.methods as any)[method](...args).accountsPartial(accounts).rpc();
+        const useSession = SESSION_METHODS.has(method);
+        const program = useSession ? await gameplayProgram() : programRef.current;
+        if (!program) return;
+
+        const finalAccounts = useSession
+          ? {
+              ...accounts,
+              payer: sessionRef.current?.signer.publicKey ?? wallet.publicKey,
+              sessionToken: sessionRef.current?.token ?? null,
+            }
+          : accounts;
+
+        await (program.methods as any)[method](...args).accountsPartial(finalAccounts).rpc();
       } catch (e) {
         setError(e instanceof Error ? e.message : String(e));
       } finally {
         setBusy(false);
       }
     },
-    [],
+    [wallet, gameplayProgram],
   );
 
   // Auto-crank: bot turns and blown deadlines. Every connected client does
@@ -166,7 +206,8 @@ export function useGame(pda: PublicKey, wallet: GameWallet) {
     if (!state || enumName(state.status) !== "active") return;
     const timer = setInterval(async () => {
       const program = programRef.current;
-      if (!program || Date.now() - lastCrankRef.current < CRANK_COOLDOWN_MS) return;
+      if (!program || !wallet) return; // spectators observe, they don't crank
+      if (Date.now() - lastCrankRef.current < CRANK_COOLDOWN_MS) return;
       const current = prevStateRef.current;
       if (!current || enumName(current.status) !== "active") return;
 
@@ -176,17 +217,25 @@ export function useGame(pda: PublicKey, wallet: GameWallet) {
       const deadlineBlown = Date.now() / 1000 > current.turnDeadline.toNumber() + 2;
 
       try {
+        // Cranks are permissionless, so the session key can sign them —
+        // which is what stops "watching the bots" from prompting the wallet.
+        const cranker = sessionRef.current
+          ? sessionRef.current.signer.publicKey
+          : wallet.publicKey;
+        const crankProgram = sessionRef.current ? await gameplayProgram() : program;
+        if (!crankProgram) return;
+
         if (isBot && phase === "awaitingRoll") {
           lastCrankRef.current = Date.now();
-          await (program.methods as any)
+          await (crankProgram.methods as any)
             .playBotTurn()
-            .accountsPartial({ game: pda, cranker: wallet.publicKey })
+            .accountsPartial({ game: pda, cranker })
             .rpc();
         } else if (!isBot && deadlineBlown) {
           lastCrankRef.current = Date.now();
-          await (program.methods as any)
+          await (crankProgram.methods as any)
             .forceSkip()
-            .accountsPartial({ game: pda, cranker: wallet.publicKey })
+            .accountsPartial({ game: pda, cranker })
             .rpc();
         }
       } catch {
@@ -195,7 +244,7 @@ export function useGame(pda: PublicKey, wallet: GameWallet) {
     }, 1_000);
     return () => clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state ? enumName(state.status) : "none", pda.toBase58()]);
+  }, [state ? enumName(state.status) : "none", pda.toBase58(), wallet, gameplayProgram]);
 
-  return { state, feed, onEr, busy, error, send };
+  return { state, feed, onEr, busy, error, send, sessionReady };
 }

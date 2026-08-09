@@ -27,8 +27,8 @@ const stageWeb =
  * Public hero screen — no auth required. Recreates design/landing.html:
  * the live 3D board orbits slowly behind the hero, dimmed under a veil,
  * with wordmark header, chain tag, serif headline, CTAs, and footer.
- * "Play now" and "Watch a table" both route to the lobby; the lobby itself
- * decides whether to show the auth gate or drop straight into guest mode.
+ * Both CTAs route to the lobby, which is fully browsable logged-out —
+ * connecting happens only when an action needs a signature.
  */
 export function LandingScreen({ onPlay, onWatch }: Props) {
   return (

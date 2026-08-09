@@ -73,8 +73,10 @@ export function mountBoardScene(el: HTMLElement, opts: MountOptions = {}): Board
   function rebuildCamera(): void {
     const kind = cameraMode === "flat" ? "ortho" : "persp";
     cam = buildCamera(kind, currentAspect());
+    unbindControlEvents(controls);
     controls.dispose();
     controls = buildControls(cam, renderer.domElement);
+    bindControlEvents(controls);
     controls.enabled = interactive && cameraMode !== "ambient";
     resizeCamera(cam, renderer.domElement.clientWidth || 1, renderer.domElement.clientHeight || 1);
     placeCamera();
@@ -99,12 +101,30 @@ export function mountBoardScene(el: HTMLElement, opts: MountOptions = {}): Board
       controls.update();
     }
     renderer.render(scene, cam);
-    if (cameraMode === "ambient" || pawnPool.isAnyMoving() || diceThrowing) {
+    // Keep the loop alive while the user is dragging/zooming, otherwise the
+    // board visibly freezes under their cursor mid-gesture. `settling`
+    // covers OrbitControls' inertia after they let go.
+    if (
+      cameraMode === "ambient" ||
+      pawnPool.isAnyMoving() ||
+      diceThrowing ||
+      interacting ||
+      settleFrames > 0
+    ) {
+      if (!interacting && !pawnPool.isAnyMoving() && !diceThrowing && cameraMode !== "ambient") {
+        settleFrames -= 1;
+      }
       rafId = requestAnimationFrame(loop);
     } else {
       rafId = null;
     }
   }
+
+  // Damping keeps moving the camera for a moment after release; render that
+  // tail so the motion doesn't stop dead.
+  const SETTLE_FRAMES = 90;
+  let settleFrames = 0;
+  let interacting = false;
 
   let lastNow = performance.now();
   function lastFrameDelta(now: number): number {
@@ -123,12 +143,15 @@ export function mountBoardScene(el: HTMLElement, opts: MountOptions = {}): Board
   let diceThrowing = false;
 
   // --- Resize ---------------------------------------------------------------
+  // Resizing must NOT reposition the camera: the user's own orbit is state
+  // we don't own. Only the projection changes; where they've dragged to
+  // stays exactly where they left it.
   function resize(): void {
     const w = el.clientWidth || 1;
     const h = el.clientHeight || 1;
     renderer.setSize(w, h);
     resizeCamera(cam, w, h);
-    placeCamera();
+    if (cameraMode === "ambient") placeCamera();
     renderOnce();
   }
 
@@ -166,6 +189,32 @@ export function mountBoardScene(el: HTMLElement, opts: MountOptions = {}): Board
   }
   renderer.domElement.addEventListener("pointerdown", onPointerDown);
   renderer.domElement.addEventListener("pointerup", onPointerUp);
+
+  const onControlsStart = (): void => {
+    interacting = true;
+    ensureLoopRunning();
+  };
+  const onControlsEnd = (): void => {
+    interacting = false;
+    settleFrames = SETTLE_FRAMES;
+    ensureLoopRunning();
+  };
+  const onControlsChange = (): void => {
+    // Covers wheel-zoom, which fires change without start/end.
+    settleFrames = SETTLE_FRAMES;
+    ensureLoopRunning();
+  };
+  function bindControlEvents(c: OrbitControls): void {
+    c.addEventListener("start", onControlsStart);
+    c.addEventListener("end", onControlsEnd);
+    c.addEventListener("change", onControlsChange);
+  }
+  function unbindControlEvents(c: OrbitControls): void {
+    c.removeEventListener("start", onControlsStart);
+    c.removeEventListener("end", onControlsEnd);
+    c.removeEventListener("change", onControlsChange);
+  }
+  bindControlEvents(controls);
 
   // --- Initial placement ------------------------------------------------------
   rebuildCamera();

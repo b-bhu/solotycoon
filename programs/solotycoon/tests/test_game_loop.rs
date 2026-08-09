@@ -118,13 +118,23 @@ fn test_full_match_to_completion() {
             ),
             (SeatKind::Human, TurnPhase::AwaitingRoll) => ix(
                 solotycoon::instruction::RollDice {}.data(),
-                solotycoon::accounts::RollDice { game, player: creator.pubkey() }
-                    .to_account_metas(None),
+                solotycoon::accounts::RollDice {
+                    game,
+                    payer: creator.pubkey(),
+                    player: creator.pubkey(),
+                    session_token: None,
+                }
+                .to_account_metas(None),
             ),
             (SeatKind::Human, TurnPhase::AwaitingBuyDecision) => ix(
                 solotycoon::instruction::BuyProperty {}.data(),
-                solotycoon::accounts::BuyProperty { game, player: creator.pubkey() }
-                    .to_account_metas(None),
+                solotycoon::accounts::BuyProperty {
+                    game,
+                    payer: creator.pubkey(),
+                    player: creator.pubkey(),
+                    session_token: None,
+                }
+                .to_account_metas(None),
             ),
             other => panic!("unreachable game state: {:?}", other),
         };
@@ -206,8 +216,13 @@ fn test_wrong_actor_rejected() {
         &mut svm,
         ix(
             solotycoon::instruction::RollDice {}.data(),
-            solotycoon::accounts::RollDice { game, player: stranger.pubkey() }
-                .to_account_metas(None),
+            solotycoon::accounts::RollDice {
+                game,
+                payer: stranger.pubkey(),
+                player: stranger.pubkey(),
+                session_token: None,
+            }
+            .to_account_metas(None),
         ),
         &stranger,
     );

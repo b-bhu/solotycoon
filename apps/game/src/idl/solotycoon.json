@@ -52,8 +52,18 @@
           "writable": true
         },
         {
-          "name": "player",
+          "name": "payer",
           "signer": true
+        },
+        {
+          "name": "player",
+          "docs": [
+            "the seat below."
+          ]
+        },
+        {
+          "name": "session_token",
+          "optional": true
         }
       ],
       "args": []
@@ -328,8 +338,18 @@
           "writable": true
         },
         {
-          "name": "player",
+          "name": "payer",
           "signer": true
+        },
+        {
+          "name": "player",
+          "docs": [
+            "the seat below."
+          ]
+        },
+        {
+          "name": "session_token",
+          "optional": true
         }
       ],
       "args": []
@@ -403,8 +423,18 @@
           "writable": true
         },
         {
-          "name": "player",
+          "name": "payer",
           "signer": true
+        },
+        {
+          "name": "player",
+          "docs": [
+            "the seat below."
+          ]
+        },
+        {
+          "name": "session_token",
+          "optional": true
         }
       ],
       "args": []
@@ -559,8 +589,18 @@
           "writable": true
         },
         {
-          "name": "player",
+          "name": "payer",
           "signer": true
+        },
+        {
+          "name": "player",
+          "docs": [
+            "the seat below."
+          ]
+        },
+        {
+          "name": "session_token",
+          "optional": true
         }
       ],
       "args": []
@@ -919,6 +959,34 @@
           },
           {
             "name": "Bot"
+          }
+        ]
+      }
+    },
+    {
+      "name": "SessionTokenV2",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "authority",
+            "type": "pubkey"
+          },
+          {
+            "name": "target_program",
+            "type": "pubkey"
+          },
+          {
+            "name": "session_signer",
+            "type": "pubkey"
+          },
+          {
+            "name": "fee_payer",
+            "type": "pubkey"
+          },
+          {
+            "name": "valid_until",
+            "type": "i64"
           }
         ]
       }

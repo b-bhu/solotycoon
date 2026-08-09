@@ -18,6 +18,18 @@ export const baseConnection = new Connection(BASE_RPC, "confirmed");
 
 import type { GameWallet } from "./wallet";
 
+/** A Program with no signer — reads only. Lets the lobby and spectators
+ *  render on-chain state before (or without) connecting a wallet. */
+export function readOnlyProgram(): Program {
+  const provider = new anchor.AnchorProvider(
+    baseConnection,
+    // AnchorProvider only touches the wallet when sending; reads never do.
+    { publicKey: PublicKey.default } as never,
+    { commitment: "confirmed" },
+  );
+  return new Program(idl as anchor.Idl, provider);
+}
+
 export function makeProgram(connection: Connection, wallet: GameWallet): Program {
   const provider = new anchor.AnchorProvider(connection, wallet, {
     commitment: "confirmed",

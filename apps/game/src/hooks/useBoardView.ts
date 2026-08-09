@@ -14,10 +14,10 @@ const shortKey = (key: PublicKey) => {
   return `${s.slice(0, 4)}…${s.slice(-4)}`;
 };
 
-export function buildBoardView(state: GameState, myKey: PublicKey): BoardView {
+export function buildBoardView(state: GameState, myKey: PublicKey | null): BoardView {
   const seats: SeatView[] = state.seats.map((seat, i) => {
     const kind = enumName(seat.kind);
-    const isMe = kind === "human" && seat.player.equals(myKey);
+    const isMe = kind === "human" && !!myKey && seat.player.equals(myKey);
     return {
       occupied: kind !== "empty",
       isBot: kind === "bot",
@@ -48,9 +48,9 @@ export function buildBoardView(state: GameState, myKey: PublicKey): BoardView {
   };
 }
 
-export function useBoardView(state: GameState | null, myKey: PublicKey): BoardView | null {
+export function useBoardView(state: GameState | null, myKey: PublicKey | null): BoardView | null {
   return useMemo(
     () => (state ? buildBoardView(state, myKey) : null),
-    [state, myKey],
+    [state, myKey?.toBase58()],
   );
 }
