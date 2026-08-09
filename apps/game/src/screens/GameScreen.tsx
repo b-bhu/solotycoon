@@ -8,11 +8,12 @@ import { PlayerCard } from "../components/PlayerCard";
 import { TileCard } from "../components/TileCard";
 import { TurnCountdown } from "../components/TurnCountdown";
 import { TxLedger } from "../components/TxLedger";
+import { WinnerScreen, type FinalStanding } from "../components/WinnerScreen";
 import { useAuth } from "../auth/AuthProvider";
 import { BoardCanvas } from "../game/BoardCanvas";
 import { useBoardView } from "../hooks/useBoardView";
 import { useGame } from "../hooks/useGame";
-import { boardForTheme, seatLabel, themeFromGameId, THEMES } from "../lib/board";
+import { boardForTheme, groupHoldings, seatLabel, themeFromGameId, THEMES } from "../lib/board";
 import { enumName, UNOWNED } from "../lib/solana";
 import { color, font, radius, spacing, type } from "../theme/paper";
 
@@ -54,6 +55,7 @@ export function GameScreen({ pda, onExit }: Props) {
     await startAndDelegate(myKey!, gameId, pendingBots);
     setPendingBots(0);
   });
+  const takeSeat = action(() => send("joinGame", { game: pda, player: myKey! }));
   const rollDice = action(() => send("rollDice", { game: pda, player: myKey! }));
   const payBail = action(() => send("payBail", { game: pda, player: myKey! }));
   const buyProperty = action(() => send("buyProperty", { game: pda, player: myKey! }));
@@ -123,6 +125,34 @@ export function GameScreen({ pda, onExit }: Props) {
       ? sameGroup(8).filter((i) => state.board[i].owner === inspectOwner).length
       : 0;
 
+  // Final standings, ranked. Net worth mirrors the program's net_worth():
+  // cash plus the face value of everything owned.
+  const standings: FinalStanding[] =
+    status === "ended"
+      ? state.seats
+          .map((seat, i) => {
+            if (enumName(seat.kind) === "empty") return null;
+            const holdings = state.board
+              .map((t, tile) => (t.owner === i ? { tile, info: board[tile] } : null))
+              .filter((h): h is { tile: number; info: (typeof board)[number] } => h !== null);
+            const cash = seat.balance.toNumber();
+            return {
+              seat: i,
+              name: boardView.seats[i].name,
+              isYou: i === mySeat,
+              cash,
+              holdings,
+              netWorth: cash + holdings.reduce((sum, h) => sum + h.info.price, 0),
+              bankrupt: seat.bankrupt,
+            };
+          })
+          .filter((s): s is FinalStanding => s !== null)
+          // The chain's winner ranks first; everyone else by net worth.
+          .sort((a, b) =>
+            a.seat === state.winner ? -1 : b.seat === state.winner ? 1 : b.netWorth - a.netWorth,
+          )
+      : [];
+
   return (
     <View style={styles.root}>
       {/* The board fills the whole screen — the design's full-bleed stage. */}
@@ -173,6 +203,7 @@ export function GameScreen({ pda, onExit }: Props) {
               bankrupt={seat.bankrupt}
               isYou={i === mySeat}
               isActiveTurn={state.turn === i && status === "active"}
+              holdings={groupHoldings(boardView.owners, i)}
             />
           );
         })}
@@ -199,15 +230,17 @@ export function GameScreen({ pda, onExit }: Props) {
             );
           })}
 
-        {!isCreator && inLobby && !spectating && (
-          <Text style={styles.hint}>Waiting for creator to start…</Text>
-        )}
-        {spectating && inLobby && (
-          <Text style={styles.hint}>
-            {myKey ? "Join from the lobby to play." : "Connect from the lobby to take a seat."}
-          </Text>
+        {/* Seat state is announced by the action bar, which is also where the
+            visitor can act on it — a hint here would only repeat it. */}
+        {spectating && inLobby && !myKey && (
+          <Text style={styles.hint}>Connect to take a seat.</Text>
         )}
 
+      </View>
+
+      {/* The play-by-play, centre-top: the one thing you read to follow the
+          game, so it sits where the eye already is rather than in a corner. */}
+      <View style={styles.commentary} pointerEvents="none">
         <EventFeed lines={feed} />
       </View>
 
@@ -230,6 +263,20 @@ export function GameScreen({ pda, onExit }: Props) {
         <TxLedger txs={txs} />
       </View>
 
+      {/* The ending. Takes the screen — a match that just stops isn't an end. */}
+      {status === "ended" && standings.length > 0 && (
+        <WinnerScreen
+          standings={standings}
+          winner={standings[0]}
+          rounds={state.round}
+          showSettle={!spectating}
+          canSettle={onEr}
+          busy={busy}
+          onSettle={settleGame}
+          onExit={onExit}
+        />
+      )}
+
       {/* Actions dock to the bottom, within thumb reach. */}
       <View style={styles.bottomBar} pointerEvents="box-none">
         {error && <Text style={styles.error}>{error}</Text>}
@@ -242,6 +289,11 @@ export function GameScreen({ pda, onExit }: Props) {
           canAddBot={totalSeats < MAX_SEATS}
           onAddBot={() => setPendingBots((b) => b + 1)}
           onStartGame={startGame}
+          // A visitor who followed an invite link can claim a free seat right
+          // here; only the creator's own pending bots block the last one.
+          showTakeSeat={inLobby && spectating && state.seatCount < MAX_SEATS}
+          onTakeSeat={takeSeat}
+          seatedWaiting={inLobby && !spectating && !isCreator}
           showRollControls={myTurn && phase === "awaitingRoll" && !moving}
           inJail={mySeat >= 0 && state.seats[mySeat].inJail}
           onRoll={rollDice}
@@ -265,9 +317,10 @@ export function GameScreen({ pda, onExit }: Props) {
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: color.heroBg },
   center: { alignItems: "center", justifyContent: "center" },
-  // Full-bleed, but inset from the docked bar so the board centres in the
-  // space the player can actually see rather than behind the buttons.
-  boardLayer: { position: "absolute", top: 0, left: 0, right: 0, bottom: 76 },
+  // Full-bleed. The overlays (commentary, players, ledger, action bar) float
+  // over it rather than reserving space, so the board keeps the whole stage —
+  // the corners it loses under them carry no tiles.
+  boardLayer: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0 },
   boardCanvas: { flex: 1 },
   topBar: {
     position: "absolute",
@@ -286,6 +339,13 @@ const styles = StyleSheet.create({
     right: spacing.lg,
     width: 260,
     gap: spacing.sm,
+  },
+  commentary: {
+    position: "absolute",
+    top: 52,
+    left: 0,
+    right: 0,
+    alignItems: "center",
   },
   inspector: {
     position: "absolute",

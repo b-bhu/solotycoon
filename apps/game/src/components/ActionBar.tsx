@@ -12,6 +12,11 @@ interface Props {
   canAddBot: boolean;
   onAddBot?: () => void;
   onStartGame?: () => void;
+  /** Shown to a visitor who arrived by invite link and has no seat yet. */
+  showTakeSeat: boolean;
+  onTakeSeat?: () => void;
+  /** True once this wallet holds a seat and is waiting on the host. */
+  seatedWaiting: boolean;
   /** Turn state: it's this wallet's turn and an action is due. */
   showRollControls: boolean;
   inJail: boolean;
@@ -47,6 +52,9 @@ export function ActionBar({
   canAddBot,
   onAddBot,
   onStartGame,
+  showTakeSeat,
+  onTakeSeat,
+  seatedWaiting,
   showRollControls,
   inJail,
   onRoll,
@@ -72,6 +80,27 @@ export function ActionBar({
               <Text style={styles.buttonText}>{inviteLabel ?? "Invite"}</Text>
             </Pressable>
           )}
+          {/* A visitor who followed an invite link lands here with no seat.
+              Taking one is the whole reason they opened the link, so it is
+              the primary action — not a pointer back to the lobby. */}
+          {showTakeSeat && (
+            <Pressable
+              style={[styles.button, styles.primary, styles.wide]}
+              disabled={busy}
+              onPress={onTakeSeat}
+            >
+              {busy ? (
+                <ActivityIndicator color={color.primaryText} />
+              ) : (
+                <Text style={styles.buttonTextOnPrimary}>Take a seat</Text>
+              )}
+            </Pressable>
+          )}
+
+          {seatedWaiting && (
+            <Text style={styles.seated}>✓ You&apos;re in — waiting for the host to start</Text>
+          )}
+
           {isCreator && (
             <>
               {/* Hidden rather than dimmed at a full table — a dead button
@@ -179,4 +208,10 @@ const styles = StyleSheet.create({
   buttonText: { color: color.ink, fontWeight: "700", fontSize: type.label },
   buttonTextOnPrimary: { color: color.primaryText, fontWeight: "700", fontSize: type.label },
   hint: { color: color.muted, fontSize: type.small, marginRight: spacing.xs },
+  seated: {
+    color: color.gold,
+    fontSize: type.small,
+    fontWeight: "700",
+    marginRight: spacing.xs,
+  },
 });

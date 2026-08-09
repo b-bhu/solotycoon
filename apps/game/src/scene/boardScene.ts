@@ -280,9 +280,12 @@ export function mountBoardScene(el: HTMLElement, opts: MountOptions = {}): Board
       ownershipPool.apply(view.owners);
     }
 
-    // Centre panel: plain when lobby/awaiting, a stronger variant once a
-    // winner is decided, so the banker's stage visibly changes at game end.
-    setCentre(view.status === "ended" ? "bold" : view.phase === "awaitingBuyDecision" ? "soft" : "plain");
+    // Centre panel stays plain. The design's "soft" and "bold" variants paint
+    // corner wedges across the panel; at this camera angle they read as bands
+    // striping the board rather than as a state change, and the wordmark is
+    // what the centre is for. The ending is announced by the winner screen
+    // instead, where it can actually be read.
+    setCentre("plain");
 
     // Dice: a new lastRoll (by value, not reference) throws them.
     const prevRoll = prev?.lastRoll ?? null;

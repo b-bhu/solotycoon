@@ -213,6 +213,53 @@ export function boardForTheme(themeId: number): TileInfo[] {
   return BOARDS[themeId] ?? BOARDS[0];
 }
 
+/** How many tiles each colour group has. Index = group, 8 = railroads,
+ *  9 = utilities. Derived once from the board rather than hand-listed. */
+export const GROUP_SIZES: number[] = (() => {
+  const sizes: number[] = [];
+  BOARDS[0].forEach((t) => {
+    if (t.group === undefined) return;
+    sizes[t.group] = (sizes[t.group] ?? 0) + 1;
+  });
+  return sizes;
+})();
+
+export interface GroupHolding {
+  group: number;
+  /** Swatch colour; railroads and utilities have no board colour. */
+  color: string;
+  owned: number;
+  total: number;
+  complete: boolean;
+}
+
+/**
+ * What each seat holds, by colour group — the "they're one off the orange
+ * set" read, without having to tap anything.
+ *
+ * `owners[tile]` is the seat index or null, matching BoardView.owners.
+ */
+export function groupHoldings(owners: (number | null)[], seat: number): GroupHolding[] {
+  const board = BOARDS[0];
+  const owned: number[] = [];
+  owners.forEach((o, tile) => {
+    if (o !== seat) return;
+    const g = board[tile]?.group;
+    if (g === undefined) return;
+    owned[g] = (owned[g] ?? 0) + 1;
+  });
+
+  return owned
+    .map((count, group) => ({
+      group,
+      color: GROUP_COLORS[group] ?? (group === 8 ? "#3d3a36" : "#7fb2c9"),
+      owned: count,
+      total: GROUP_SIZES[group] ?? 0,
+      complete: count === GROUP_SIZES[group],
+    }))
+    .filter((h) => h.owned > 0);
+}
+
 /** Theme rides in the top byte of game_id (client-chosen, chain-agnostic). */
 export function encodeGameId(themeId: number, now: number): bigint {
   return BigInt(now) | (BigInt(themeId & 0xff) << 56n);

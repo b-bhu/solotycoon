@@ -1,6 +1,8 @@
 import { memo } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
+import { GroupPips } from "./GroupPips";
+import type { GroupHolding } from "../lib/board";
 import { color, radius, SEAT_COLORS, spacing, type } from "../theme/paper";
 
 interface Props {
@@ -15,6 +17,8 @@ interface Props {
   isActiveTurn: boolean;
   /** Shown for bots the creator hasn't committed to the chain yet. */
   onRemove?: () => void;
+  /** Colour groups this seat holds, for the portfolio pips. */
+  holdings?: GroupHolding[];
 }
 
 /** One seat row in the side panel — color swatch, name, balance, state. */
@@ -29,6 +33,7 @@ function PlayerCardImpl({
   isYou,
   isActiveTurn,
   onRemove,
+  holdings,
 }: Props) {
   const swatchColor = SEAT_COLORS[seatIndex % SEAT_COLORS.length];
 
@@ -44,6 +49,7 @@ function PlayerCardImpl({
           {inJail ? " · in jail" : ""}
         </Text>
         <Text style={styles.sub}>{bankrupt ? "BANKRUPT" : `$${balance} · ${positionShort}`}</Text>
+        {holdings && <GroupPips holdings={holdings} />}
       </View>
       {onRemove && (
         <Pressable style={styles.remove} onPress={onRemove} hitSlop={8}>
