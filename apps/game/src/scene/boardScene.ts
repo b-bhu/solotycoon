@@ -16,6 +16,7 @@ import { buildBoard, type TileFace } from "./core/buildBoard";
 import {
   buildCamera,
   buildControls,
+  applyAmbientOrbit,
   applyOrbit,
   resizeCamera,
   DEFAULT_TILT,
@@ -93,7 +94,7 @@ export function mountBoardScene(el: HTMLElement, opts: MountOptions = {}): Board
     if (disposed) return;
     if (cameraMode === "ambient") {
       spin += ((AMBIENT_SPIN_SPEED * lastFrameDelta(now)) / 1000);
-      placeCamera();
+      applyAmbientOrbit(cam, spin);
     } else {
       controls.update();
     }

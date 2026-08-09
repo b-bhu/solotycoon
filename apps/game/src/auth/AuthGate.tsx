@@ -15,6 +15,7 @@ import { createContext, useContext, useMemo, useState, type ReactNode } from "re
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { BurnerWallet, GameWallet } from "../lib/wallet";
+import { color, font, radius, spacing, type } from "../theme/paper";
 
 const APP_ID = process.env.EXPO_PUBLIC_PRIVY_APP_ID;
 
@@ -100,22 +101,23 @@ function PrivyGateInner({
   return (
     <View style={styles.root}>
       <Text style={styles.title}>SOLOTYCOON</Text>
-      <Text style={styles.subtitle}>on-chain monopoly · powered by magicblock</Text>
+      <Text style={styles.subtitle}>Take a seat at the table</Text>
       {!ready ? (
-        <ActivityIndicator color="#3d5afe" />
+        <ActivityIndicator color={color.gold} />
       ) : authenticated ? (
         <>
-          <ActivityIndicator color="#3d5afe" />
+          <ActivityIndicator color={color.gold} />
           <Text style={styles.hint}>Creating your Solana wallet…</Text>
         </>
       ) : (
         <>
           <Pressable style={[styles.button, styles.primary]} onPress={() => login()}>
-            <Text style={styles.buttonText}>Log in — Google / Email</Text>
+            <Text style={styles.buttonTextOnPrimary}>Log in — Google / Email</Text>
           </Pressable>
           <Pressable style={styles.button} onPress={() => setGuest(true)}>
             <Text style={styles.buttonText}>Continue as guest</Text>
           </Pressable>
+          <Text style={styles.hint}>Guests play with a temporary wallet.</Text>
         </>
       )}
     </View>
@@ -153,23 +155,32 @@ export function AuthGate({
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: "#0b0e1a",
+    backgroundColor: color.heroBg,
     alignItems: "center",
     justifyContent: "center",
-    gap: 14,
-    padding: 24,
+    gap: spacing.md,
+    padding: spacing.xl,
   },
-  title: { color: "#fff", fontSize: 40, fontWeight: "900", letterSpacing: 5 },
-  subtitle: { color: "#8a93b5", marginBottom: 24 },
+  title: {
+    color: color.heroInk,
+    fontFamily: font.serif,
+    fontSize: 40,
+    fontWeight: "700",
+    letterSpacing: 6,
+  },
+  subtitle: { color: color.heroMuted, marginBottom: spacing.xl, fontSize: type.body },
   button: {
-    backgroundColor: "#26304f",
-    borderRadius: 10,
-    paddingVertical: 14,
-    paddingHorizontal: 28,
-    minWidth: 280,
+    backgroundColor: color.heroChip,
+    borderRadius: radius.md + 1,
+    paddingVertical: 15,
+    paddingHorizontal: 30,
+    minWidth: 300,
     alignItems: "center",
+    borderWidth: 1,
+    borderColor: color.heroBorder,
   },
-  primary: { backgroundColor: "#3d5afe" },
-  buttonText: { color: "#fff", fontWeight: "700", fontSize: 16 },
-  hint: { color: "#8a93b5", fontSize: 13 },
+  primary: { backgroundColor: color.primary, borderColor: color.primary },
+  buttonText: { color: color.heroInk, fontWeight: "700", fontSize: type.body },
+  buttonTextOnPrimary: { color: color.primaryText, fontWeight: "700", fontSize: type.body },
+  hint: { color: color.heroFaint, fontSize: type.small },
 });

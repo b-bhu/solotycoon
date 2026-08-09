@@ -11,7 +11,10 @@ import {
   View,
 } from "react-native";
 
+import { Platform } from "react-native";
 import { useAuthSession } from "../auth/AuthGate";
+import { BoardCanvas } from "../game/BoardCanvas";
+import { demoBoardView } from "../game/demoBoardView";
 import { encodeGameId, themeFromGameId, THEMES } from "../lib/board";
 import {
   baseConnection,
@@ -116,8 +119,26 @@ export function LobbyScreen({ wallet, onOpenGame }: Props) {
 
   const themeOf = (state: GameState) => THEMES[themeFromGameId(state.gameId)];
 
+  const veilWeb =
+    Platform.OS === "web"
+      ? ({
+          backgroundImage:
+            "radial-gradient(120% 90% at 50% 40%, rgba(36,26,20,.35) 0%, rgba(36,26,20,.9) 75%)",
+        } as object)
+      : null;
+
   return (
-    <ScrollView style={styles.root} contentContainerStyle={styles.content}>
+    <View style={styles.stack}>
+      <View style={styles.backdrop} pointerEvents="none">
+        <BoardCanvas
+          view={demoBoardView}
+          cameraMode="ambient"
+          interactive={false}
+          style={styles.backdropCanvas}
+        />
+      </View>
+      <View style={[styles.backdrop, veilWeb]} pointerEvents="none" />
+      <ScrollView style={styles.root} contentContainerStyle={styles.content}>
       <Text style={styles.eyebrow}>Devnet · connected</Text>
       <Text style={styles.title}>Table</Text>
       <Text style={styles.subtitle}>on-chain monopoly · solana devnet + magicblock ER</Text>
@@ -242,21 +263,25 @@ export function LobbyScreen({ wallet, onOpenGame }: Props) {
       ))}
 
       {error && <Text style={styles.error}>{error}</Text>}
-    </ScrollView>
+      </ScrollView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: color.paperBg },
+  stack: { flex: 1, backgroundColor: "#241a14" },
+  backdrop: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0 },
+  backdropCanvas: { flex: 1 },
+  root: { flex: 1, backgroundColor: "transparent" },
   content: { padding: spacing.xl, maxWidth: 560, width: "100%", alignSelf: "center", gap: spacing.md },
   eyebrow: {
-    color: color.muted,
+    color: color.gold,
     fontSize: type.micro,
     letterSpacing: 2,
     textTransform: "uppercase",
   },
-  title: { color: color.ink, fontFamily: font.serif, fontSize: type.display - 24, fontWeight: "700" },
-  subtitle: { color: color.muted, marginBottom: spacing.sm, fontSize: type.small },
+  title: { color: color.heroInk, fontFamily: font.serif, fontSize: type.display - 24, fontWeight: "700" },
+  subtitle: { color: color.heroMuted, marginBottom: spacing.sm, fontSize: type.small },
   card: { backgroundColor: color.paperPanel, borderRadius: radius.lg, padding: spacing.lg, gap: spacing.sm },
   walletRow: { flexDirection: "row", justifyContent: "space-between" },
   label: { color: color.muted, fontSize: type.small },
@@ -282,7 +307,7 @@ const styles = StyleSheet.create({
   },
   themeChipActive: { borderColor: color.ink, backgroundColor: color.ink },
   themeFlag: { fontSize: 22 },
-  section: { color: color.ink, fontSize: type.h2 - 2, fontWeight: "800", marginTop: spacing.lg },
-  hint: { color: color.muted, fontSize: type.small },
+  section: { color: color.heroInk, fontSize: type.h2 - 2, fontWeight: "800", marginTop: spacing.lg },
+  hint: { color: color.heroMuted, fontSize: type.small },
   error: { color: color.error, fontSize: type.small },
 });

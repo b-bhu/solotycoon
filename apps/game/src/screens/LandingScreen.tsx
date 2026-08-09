@@ -71,9 +71,6 @@ export function LandingScreen({ onPlay, onWatch }: Props) {
           <Text style={styles.heroNote}>Connect a wallet when you take a seat — not before.</Text>
         </View>
 
-        <View style={styles.footer}>
-          <Text style={styles.footerText}>Built for the MagicBlock Solana Blitz · devnet</Text>
-        </View>
       </View>
     </View>
   );
@@ -167,10 +164,4 @@ const styles = StyleSheet.create({
   },
   watchBtnText: { color: color.heroInk, fontWeight: "700", fontSize: type.body },
   heroNote: { color: color.heroFaint, fontSize: type.small, marginTop: spacing.lg },
-  footer: {
-    paddingVertical: spacing.xl - spacing.xs,
-    paddingHorizontal: spacing.xl,
-    alignItems: "center",
-  },
-  footerText: { color: "#6f6558", fontSize: type.small },
 });

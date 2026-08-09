@@ -1,6 +1,6 @@
 import { PublicKey } from "@solana/web3.js";
 import { useCallback, useMemo } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
 import { ActionBar } from "../components/ActionBar";
 import { EventFeed } from "../components/EventFeed";
@@ -22,6 +22,7 @@ interface Props {
 
 export function GameScreen({ pda, wallet, onExit }: Props) {
   const { state, feed, onEr, busy, error, send } = useGame(pda, wallet);
+  const { height: windowHeight } = useWindowDimensions();
   const boardView = useBoardView(state, wallet.publicKey);
 
   const addBot = useCallback(
@@ -95,7 +96,7 @@ export function GameScreen({ pda, wallet, onExit }: Props) {
 
       <View style={styles.layout}>
         {/* The board — the design's three.js scene, driven by chain state. */}
-        <View style={styles.board}>
+        <View style={[styles.board, { height: Math.max(560, windowHeight - 140) }]}>
           <BoardCanvas
             view={boardView}
             cameraMode={spectating ? "flat" : "tilted"}
@@ -201,7 +202,6 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     flexBasis: 560,
     minWidth: 480,
-    height: 700,
     borderRadius: radius.lg,
     overflow: "hidden",
   },

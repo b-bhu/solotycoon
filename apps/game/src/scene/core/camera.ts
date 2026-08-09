@@ -24,12 +24,28 @@ export type Camera = THREE.OrthographicCamera | THREE.PerspectiveCamera;
 // Frame the board's *diagonal*, not its edge — once the camera swings round to
 // a three-quarter angle the corners are what reach widest, so framing the edge
 // crops them off.
-export const FRAME = HALF * 2 * Math.SQRT2 * 1.16;
+export const FRAME = HALF * 2 * Math.SQRT2 * 0.86;
 
 export const DEFAULT_TILT = 40; // degrees above the table
 export const DEFAULT_SPIN = 45; // degrees of yaw around the board
-/** Degrees of yaw per second while camera mode is "ambient". */
-export const AMBIENT_SPIN_SPEED = 3;
+/** Degrees of yaw per second while camera mode is "ambient" — the source
+ *  landing page advanced 0.06° every 40ms. */
+export const AMBIENT_SPIN_SPEED = 1.5;
+
+/** The landing hero's close-in orbit distance — design/landing.html drove the
+ *  embedded board's camera to exactly this, letting the board overflow the
+ *  frame instead of fitting inside it. */
+export const AMBIENT_DIST = 21;
+
+/** Exact port of the landing page's orbit loop: tilt 40°, dist 21, aimed just
+ *  above the slab. Used only in "ambient" camera mode. */
+export function applyAmbientOrbit(cam: Camera, yawDeg: number): void {
+  const tilt = THREE.MathUtils.degToRad(40);
+  const yaw = THREE.MathUtils.degToRad(yawDeg);
+  const ground = Math.cos(tilt) * AMBIENT_DIST;
+  cam.position.set(Math.sin(yaw) * ground, Math.sin(tilt) * AMBIENT_DIST, Math.cos(yaw) * ground);
+  cam.lookAt(0, 0.4, 0);
+}
 
 /** Builds a camera of the given kind, matching the source's buildCamera(). */
 export function buildCamera(kind: CameraKind, aspect: number): Camera {
