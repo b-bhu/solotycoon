@@ -10,3 +10,4 @@ test-ledger
 dist
 .env*
 !.env.example
+design/demo-video
