@@ -7,7 +7,7 @@
 import * as THREE from "three";
 
 import { PLAYER_COLORS } from "./palette";
-import { movePawn, placePawn, playerFigure, type Pawn } from "./pawns";
+import { walkPawn, placePawn, playerFigure, type Pawn, type PawnWalk } from "./pawns";
 import { nameTag } from "./textures";
 
 const PAWN_S = 0.46; // ~30% of a corner tile, matches the source's PAWN_S
@@ -21,6 +21,8 @@ export interface SeatPawnEntry {
   pawn: Pawn;
   name: string;
   moving: boolean;
+  /** The walk currently in flight for this seat, if any. */
+  walk: PawnWalk | null;
 }
 
 export class PawnPool {
@@ -40,7 +42,7 @@ export class PawnPool {
       const tag = nameTag(name, PLAYER_COLORS[colorIndex % 4], PAWN_S, this.anisotropy);
       this.root.add(figure, tag);
       const pawn: Pawn = { seat, figure, tag, tile, size: PAWN_S };
-      entry = { pawn, name, moving: false };
+      entry = { pawn, name, moving: false, walk: null };
       this.entries[seat] = entry;
       placePawn(pawn, tile);
     }
@@ -72,8 +74,14 @@ export class PawnPool {
   /**
    * Reconciles one seat against its latest view. Snaps into place immediately
    * unless `animate` is true and the tile actually changed, in which case it
-   * hops tile-by-tile. Returns a promise that resolves when any animation
-   * completes (or immediately if there was none).
+   * walks there tile-by-tile. Returns a promise that resolves when any
+   * animation completes (or immediately if there was none).
+   *
+   * If the seat is already walking, the new tile EXTENDS that walk rather than
+   * replacing it. Previously this branch called placePawn() — an instant
+   * teleport — while the old walk was still running, which is what made the
+   * game appear to fast-forward. The chain stays authoritative either way;
+   * only the presentation changed.
    */
   reconcile(
     seat: number,
@@ -92,24 +100,41 @@ export class PawnPool {
     this.setVisible(seat, true);
     this.retag(entry, name, colorIndex);
 
+    // Mid-walk: hand the newer destination to the walk in flight. It will
+    // carry on from where the piece actually is to the newest known tile.
+    if (entry.moving && entry.walk) {
+      entry.walk.advanceTo(tile);
+      return entry.walk.done;
+    }
+
     if (entry.pawn.tile === tile) return Promise.resolve();
 
-    if (!animate || entry.moving) {
+    if (!animate) {
       placePawn(entry.pawn, tile);
       return Promise.resolve();
     }
 
-    // Steps forward from the current tile to the target, matching the
-    // source's clockwise-only movePawn() semantics (no backward hops).
-    const steps = (tile - entry.pawn.tile + this.boardLength) % this.boardLength;
+    // Walks forward to the target, matching the source's clockwise-only
+    // semantics (no backward hops).
+    const walk = walkPawn(entry.pawn, tile, this.boardLength);
     entry.moving = true;
-    return movePawn(entry.pawn, steps, this.boardLength).finally(() => {
-      entry.moving = false;
+    entry.walk = walk;
+    return walk.done.finally(() => {
+      // A newer walk may already have taken over; don't clear its state.
+      if (entry.walk === walk) {
+        entry.moving = false;
+        entry.walk = null;
+      }
     });
   }
 
   isAnyMoving(): boolean {
     return this.entries.some((e) => e?.moving);
+  }
+
+  /** Whether one seat's piece is mid-walk, so a new tile should extend it. */
+  isMoving(seat: number): boolean {
+    return this.entries[seat]?.moving ?? false;
   }
 
   /** The figure for a seat, for effects that act on it (the payer's shake). */
@@ -137,6 +162,11 @@ export class PawnPool {
   dispose(): void {
     for (const entry of this.entries) {
       if (!entry) continue;
+      // Stop any walk before the meshes go away, so no hop frame runs against
+      // a disposed pawn.
+      entry.walk?.cancel();
+      entry.walk = null;
+      entry.moving = false;
       this.root.remove(entry.pawn.figure, entry.pawn.tag);
       (entry.pawn.tag.material as THREE.SpriteMaterial).map?.dispose();
       (entry.pawn.tag.material as THREE.SpriteMaterial).dispose();

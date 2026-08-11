@@ -15,7 +15,7 @@ import {
 import { useAuth } from "../auth/AuthProvider";
 import { BoardCanvas } from "../game/BoardCanvas";
 import { demoBoardView } from "../game/demoBoardView";
-import { encodeGameId } from "../lib/board";
+import { createdAtFromGameId, encodeGameId } from "../lib/board";
 import {
   baseConnection,
   enumName,
@@ -26,6 +26,7 @@ import {
   makeProgram,
   readOnlyProgram,
 } from "../lib/solana";
+import { describeTxError, logTxError } from "../lib/txError";
 import { color, font, radius, spacing, type } from "../theme/paper";
 
 interface Props {
@@ -38,11 +39,38 @@ type GameRow = { pda: PublicKey; state: GameState };
  *  table is created on the US board for now. */
 const DEFAULT_THEME = 0;
 
+/** Mirrors `MAX_SEATS` in `programs/solotycoon/src/constants.rs`. */
+const MAX_SEATS = 4;
+
+type TabKey = "mine" | "open" | "live";
+
+/** "mine" is hidden until a wallet is connected — there is nothing to list. */
+const TABS: { key: TabKey; label: string }[] = [
+  { key: "mine", label: "My games" },
+  { key: "open", label: "Open tables" },
+  { key: "live", label: "Live · watch" },
+];
+
+/** Compact relative time — "just now", "12m ago", "3h ago", "2d ago". */
+function timeAgo(ms: number): string {
+  const secs = Math.max(0, Math.round((Date.now() - ms) / 1000));
+  if (secs < 60) return "just now";
+  const mins = Math.floor(secs / 60);
+  if (mins < 60) return `${mins}m ago`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours}h ago`;
+  return `${Math.floor(hours / 24)}d ago`;
+}
+
 export function LobbyScreen({ onOpenGame }: Props) {
   const { wallet, label, ready, connect, logout } = useAuth();
   const [balance, setBalance] = useState<number | null>(null);
   const [lobbies, setLobbies] = useState<GameRow[]>([]);
   const [liveGames, setLiveGames] = useState<GameRow[]>([]);
+  // Until the first fetch settles, "no tables" is unknown rather than true —
+  // claiming empty during the initial ~8s read makes the game look dead.
+  const [loaded, setLoaded] = useState(false);
+  const [tab, setTab] = useState<TabKey>("open");
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -54,6 +82,28 @@ export function LobbyScreen({ onOpenGame }: Props) {
     [wallet],
   );
 
+  // "My games" is only offered while connected; disconnecting mid-view would
+  // otherwise leave the selection on a tab that no longer renders.
+  useEffect(() => {
+    if (!wallet && tab === "mine") setTab("open");
+  }, [wallet, tab]);
+
+  /** Tables the player created or holds a seat in, newest first. Drawn from
+   *  both lists, since a table moves from open → live once it starts. */
+  const myGames = useMemo(() => {
+    if (!wallet) return [];
+    const mine = [...lobbies, ...liveGames].filter(
+      ({ state }) =>
+        state.creator.equals(wallet.publicKey) ||
+        state.seats.some(
+          (s) => enumName(s.kind) === "human" && s.player.equals(wallet.publicKey),
+        ),
+    );
+    return mine.sort(
+      (a, b) => createdAtFromGameId(b.state.gameId) - createdAtFromGameId(a.state.gameId),
+    );
+  }, [lobbies, liveGames, wallet]);
+
   const refresh = useCallback(async () => {
     const [open, live] = await Promise.all([
       fetchOpenLobbies(program),
@@ -61,6 +111,7 @@ export function LobbyScreen({ onOpenGame }: Props) {
     ]);
     setLobbies(open);
     setLiveGames(live);
+    setLoaded(true);
 
     if (!wallet) {
       setBalance(null);
@@ -97,7 +148,9 @@ export function LobbyScreen({ onOpenGame }: Props) {
     try {
       await fn();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      // `.message` is unreliable for Anchor/web3 errors — see describeTxError.
+      logTxError(key, e);
+      setError(describeTxError(e));
     } finally {
       setBusy(null);
     }
@@ -230,30 +283,86 @@ export function LobbyScreen({ onOpenGame }: Props) {
           </Pressable>
         </View>
 
-        <Text style={styles.section}>Open tables</Text>
-        {lobbies.length === 0 && <Text style={styles.hint}>No open tables — start one.</Text>}
-        {lobbies.map(({ pda, state }) => {
+        <View style={styles.tabs}>
+          {TABS.filter((t) => t.key !== "mine" || wallet).map(({ key, label }) => {
+            const active = tab === key;
+            const count =
+              key === "mine" ? myGames.length : key === "open" ? lobbies.length : liveGames.length;
+            return (
+              <Pressable
+                key={key}
+                style={[styles.tab, active && styles.tabActive]}
+                onPress={() => setTab(key)}
+              >
+                <Text style={active ? styles.tabTextActive : styles.tabText}>
+                  {label}
+                  {loaded ? ` (${count})` : ""}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        {tab === "mine" && myGames.length === 0 &&
+          (loaded ? (
+            <Text style={styles.hint}>You haven't joined a table yet.</Text>
+          ) : (
+            <ActivityIndicator style={styles.hintSpinner} color={color.ink} />
+          ))}
+        {tab === "mine" &&
+          myGames.map(({ pda, state }) => {
+            const live = enumName(state.status) !== "lobby";
+            return (
+              <View key={pda.toBase58()} style={styles.card}>
+                <Text style={styles.rowTitle}>
+                  {live ? `Round ${state.round}` : `${state.seatCount}/${MAX_SEATS} seats`}
+                </Text>
+                <Text style={styles.label}>
+                  {live ? "in play" : "waiting"} · {timeAgo(createdAtFromGameId(state.gameId))}
+                </Text>
+                <Pressable style={[styles.button, styles.primary]} onPress={() => onOpenGame(pda)}>
+                  <Text style={styles.buttonTextOnPrimary}>{live ? "Resume" : "Open"}</Text>
+                </Pressable>
+              </View>
+            );
+          })}
+
+        {tab === "open" && lobbies.length === 0 &&
+          (loaded ? (
+            <Text style={styles.hint}>No open tables — start one.</Text>
+          ) : (
+            <ActivityIndicator style={styles.hintSpinner} color={color.ink} />
+          ))}
+        {tab === "open" && lobbies.map(({ pda, state }) => {
           const seated =
             !!wallet &&
             state.seats.some(
               (s) => enumName(s.kind) === "human" && s.player.equals(wallet.publicKey),
             );
+          // A full table can't be joined — the program rejects it, but only
+          // after the user has connected and signed. Say so up front instead.
+          const full = !seated && state.seatCount >= MAX_SEATS;
           return (
             <View key={pda.toBase58()} style={styles.card}>
-              <Text style={styles.rowTitle}>{state.seatCount}/4 seats</Text>
+              <Text style={styles.rowTitle}>
+                {state.seatCount}/{MAX_SEATS} seats
+              </Text>
               <Text style={styles.label}>
-                created by {state.creator.toBase58().slice(0, 8)}…
+                created by {state.creator.toBase58().slice(0, 8)}… ·{" "}
+                {timeAgo(createdAtFromGameId(state.gameId))}
               </Text>
               <Pressable
-                style={[styles.button, !seated && styles.primary]}
+                style={[styles.button, !seated && !full && styles.primary, full && styles.disabled]}
                 onPress={() => (seated ? onOpenGame(pda) : joinGame(pda))}
-                disabled={busy !== null}
+                disabled={busy !== null || full}
               >
                 {busy === pda.toBase58() ? (
                   <ActivityIndicator color={seated ? color.ink : color.primaryText} />
                 ) : (
-                  <Text style={seated ? styles.buttonText : styles.buttonTextOnPrimary}>
-                    {seated ? "Open" : wallet ? "Join" : "Connect to join"}
+                  <Text
+                    style={seated || full ? styles.buttonText : styles.buttonTextOnPrimary}
+                  >
+                    {seated ? "Open" : full ? "Table full" : wallet ? "Join" : "Connect to join"}
                   </Text>
                 )}
               </Pressable>
@@ -261,11 +370,13 @@ export function LobbyScreen({ onOpenGame }: Props) {
           );
         })}
 
-        <Text style={styles.section}>Live tables · watch</Text>
-        {liveGames.length === 0 && (
-          <Text style={styles.hint}>Nothing being played right now.</Text>
-        )}
-        {liveGames.map(({ pda, state }) => (
+        {tab === "live" && liveGames.length === 0 &&
+          (loaded ? (
+            <Text style={styles.hint}>Nothing being played right now.</Text>
+          ) : (
+            <ActivityIndicator style={styles.hintSpinner} color={color.ink} />
+          ))}
+        {tab === "live" && liveGames.map(({ pda, state }) => (
           <View key={pda.toBase58()} style={styles.card}>
             <Text style={styles.rowTitle}>Round {state.round}</Text>
             <Text style={styles.label}>
@@ -333,7 +444,22 @@ const styles = StyleSheet.create({
     fontWeight: "800",
     marginTop: spacing.lg,
   },
+  disabled: { opacity: 0.45 },
+  tabs: { flexDirection: "row", gap: spacing.sm, marginTop: spacing.lg },
+  tab: {
+    flex: 1,
+    paddingVertical: spacing.md,
+    borderRadius: radius.md,
+    alignItems: "center",
+    backgroundColor: color.paperCard,
+  },
+  tabActive: { backgroundColor: color.primary },
+  tabText: { color: color.ink, fontWeight: "700", fontSize: type.small },
+  tabTextActive: { color: color.primaryText, fontWeight: "800", fontSize: type.small },
   hint: { color: color.heroMuted, fontSize: type.small },
+  /** Matches `hint`'s vertical footprint so the list doesn't jump when the
+   *  first fetch settles and the spinner is replaced by text. */
+  hintSpinner: { alignSelf: "flex-start", height: type.small * 1.4 },
   hintOnPaper: { color: color.muted, fontSize: type.small },
   error: { color: color.error, fontSize: type.small },
 });

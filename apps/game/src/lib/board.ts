@@ -269,3 +269,8 @@ export function themeFromGameId(gameId: BN): number {
   const id = Number((BigInt(gameId.toString()) >> 56n) & 0xffn);
   return id < THEME_SPECS.length ? id : 0;
 }
+
+/** Creation time, from the `Date.now()` encoded in the low 56 bits. */
+export function createdAtFromGameId(gameId: BN): number {
+  return Number(BigInt(gameId.toString()) & ((1n << 56n) - 1n));
+}

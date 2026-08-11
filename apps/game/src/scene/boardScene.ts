@@ -292,15 +292,32 @@ export function mountBoardScene(el: HTMLElement, opts: MountOptions = {}): Board
     centreMat.needsUpdate = true;
   }
 
-  async function runDiceThrow(roll: [number, number]): Promise<void> {
+  /**
+   * Serialises dice throws. Two overlapping throwDice() calls drive the same
+   * two meshes from two RAF loops, so they fight frame by frame — the faces
+   * end up reading whichever loop finished last, and a die can appear to
+   * vanish when a fresh landing spot is chosen mid-flight. A newer roll waits
+   * for the current throw to finish instead of trampling it.
+   */
+  let diceChain: Promise<void> = Promise.resolve();
+  let pendingThrows = 0;
+
+  function runDiceThrow(roll: [number, number]): Promise<void> {
+    pendingThrows++;
     diceThrowing = true;
-    audio.dice();
-    ensureLoopRunning();
-    try {
-      await throwDice(dice, roll);
-    } finally {
-      diceThrowing = false;
-    }
+    diceChain = diceChain
+      .then(async () => {
+        if (disposed) return;
+        audio.dice();
+        ensureLoopRunning();
+        await throwDice(dice, roll);
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        // The last throw to drain the queue puts the dice back to sleep.
+        if (--pendingThrows === 0) diceThrowing = false;
+      });
+    return diceChain;
   }
 
   function update(view: BoardView): void {
@@ -381,6 +398,9 @@ export function mountBoardScene(el: HTMLElement, opts: MountOptions = {}): Board
     const animate = !!prev; // never animate the very first paint
     let anyMoved = false;
     const moveDelay = rollChanged ? DICE_SETTLE_MS + MOVE_BEAT_MS : 0;
+    /** Every walk started by this update, so the money beats can wait on the
+     *  pieces actually arriving rather than on a fixed timer. */
+    const arrivals: Promise<void>[] = [];
 
     for (let seat = 0; seat < view.seats.length; seat++) {
       const s = view.seats[seat];
@@ -389,9 +409,11 @@ export function mountBoardScene(el: HTMLElement, opts: MountOptions = {}): Board
       const shouldAnimate = animate && tileChanged;
       if (tileChanged) anyMoved = true;
 
-      // A newer update supersedes a move that hasn't started yet — otherwise
-      // a fast second roll would leave a stale timer to fire afterwards and
-      // snap the pawn to a tile it has already left.
+      // A newer update replaces a move that hasn't started yet. Dropping the
+      // old destination is safe here and only here: the queued move has not
+      // put a single frame on screen, and the walk that eventually runs starts
+      // from where the piece actually stands, so it still walks the whole
+      // distance rather than skipping it.
       const queued = pendingMoves.get(seat);
       if (queued !== undefined) {
         window.clearTimeout(queued);
@@ -400,23 +422,32 @@ export function mountBoardScene(el: HTMLElement, opts: MountOptions = {}): Board
         endMove();
       }
 
-      if (shouldAnimate && moveDelay > 0) {
-        const args = [seat, s.occupied, s.name, s.colorIndex, s.tile] as const;
-        beginMove();
-        const timer = window.setTimeout(() => {
-          pendingMoves.delete(seat);
-          if (disposed) return endMove();
-          void pawnPool.reconcile(...args, true).finally(endMove);
-          ensureLoopRunning();
-        }, moveDelay);
-        pendingMoves.set(seat, timer);
-      } else if (shouldAnimate) {
-        beginMove();
-        void pawnPool
-          .reconcile(seat, s.occupied, s.name, s.colorIndex, s.tile, true)
-          .finally(endMove);
+      const args = [seat, s.occupied, s.name, s.colorIndex, s.tile] as const;
+      const startWalk = (): Promise<void> => pawnPool.reconcile(...args, true);
+
+      if (!shouldAnimate) {
+        void pawnPool.reconcile(...args, false);
+        continue;
+      }
+
+      beginMove();
+      // A piece already walking takes the new destination immediately rather
+      // than after the dice beat: waiting would strand it at its old target
+      // while the chain has moved on, and the beat exists to let you read the
+      // dice before the piece leaves — which has clearly already happened.
+      if (moveDelay > 0 && !pawnPool.isMoving(seat)) {
+        const arrival = new Promise<void>((resolve) => {
+          const timer = window.setTimeout(() => {
+            pendingMoves.delete(seat);
+            if (disposed) return resolve();
+            startWalk().finally(resolve);
+            ensureLoopRunning();
+          }, moveDelay);
+          pendingMoves.set(seat, timer);
+        }).finally(endMove);
+        arrivals.push(arrival);
       } else {
-        void pawnPool.reconcile(seat, s.occupied, s.name, s.colorIndex, s.tile, false);
+        arrivals.push(startWalk().finally(endMove));
       }
     }
     if (anyMoved) ensureLoopRunning();
@@ -442,8 +473,19 @@ export function mountBoardScene(el: HTMLElement, opts: MountOptions = {}): Board
         }
         ensureLoopRunning();
       };
-      if (moveDelay > 0) window.setTimeout(playMoney, moveDelay + MONEY_BEAT_MS);
-      else playMoney();
+      // Wait for the pieces themselves, not a fixed timer: a walk that got
+      // extended mid-flight takes longer than moveDelay predicted, and the
+      // number must rise off the tile the piece has actually reached.
+      if (arrivals.length > 0) {
+        void Promise.all(arrivals).then(() => {
+          if (disposed) return;
+          window.setTimeout(() => !disposed && playMoney(), MONEY_BEAT_MS);
+        });
+      } else if (moveDelay > 0) {
+        window.setTimeout(playMoney, moveDelay + MONEY_BEAT_MS);
+      } else {
+        playMoney();
+      }
     }
 
     // Going to jail gets its own sound, after the piece has been carried
@@ -452,7 +494,11 @@ export function mountBoardScene(el: HTMLElement, opts: MountOptions = {}): Board
       const jailed = view.seats.some(
         (s, i) => s.occupied && s.inJail && !prev.seats[i]?.inJail,
       );
-      if (jailed) window.setTimeout(() => !disposed && audio.jail(), moveDelay);
+      if (jailed) {
+        const clang = () => !disposed && audio.jail();
+        if (arrivals.length > 0) void Promise.all(arrivals).then(clang);
+        else window.setTimeout(clang, moveDelay);
+      }
     }
 
     // Lift whoever is up, so the board itself says whose turn it is. Only
@@ -481,6 +527,8 @@ export function mountBoardScene(el: HTMLElement, opts: MountOptions = {}): Board
     pendingMoves.forEach((timer) => window.clearTimeout(timer));
     pendingMoves.clear();
     movesInFlight = 0;
+    pendingThrows = 0;
+    diceThrowing = false;
     if (rafId !== null) cancelAnimationFrame(rafId);
     window.removeEventListener("resize", resize);
     resizeObserver?.disconnect();

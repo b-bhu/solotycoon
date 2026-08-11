@@ -123,6 +123,11 @@ const GAME_DISCRIMINATOR = bs58.encode(
   ),
 );
 
+/** Serialized size of a `Game` account. Required as a filter: other programs'
+ *  accounts — notably the delegation program's own records — can collide on
+ *  both the discriminator and the status byte, and decoding those overruns. */
+const GAME_ACCOUNT_SIZE = 335;
+
 async function fetchGamesByStatus(
   program: Program,
   owner: PublicKey,
@@ -130,14 +135,25 @@ async function fetchGamesByStatus(
 ): Promise<{ pda: PublicKey; state: GameState }[]> {
   const accounts = await baseConnection.getProgramAccounts(owner, {
     filters: [
+      { dataSize: GAME_ACCOUNT_SIZE },
       { memcmp: { offset: 0, bytes: GAME_DISCRIMINATOR } },
       { memcmp: { offset: STATUS_OFFSET, bytes: statusByteBase58 } },
     ],
   });
-  return accounts.map(({ pubkey, account }) => ({
-    pda: pubkey,
-    state: program.coder.accounts.decode("game", account.data) as GameState,
-  }));
+  // Decode per account: one malformed record must not discard the whole list.
+  return accounts.flatMap(({ pubkey, account }) => {
+    try {
+      return [
+        {
+          pda: pubkey,
+          state: program.coder.accounts.decode("game", account.data) as GameState,
+        },
+      ];
+    } catch (err) {
+      console.warn(`Skipping undecodable game account ${pubkey.toBase58()}`, err);
+      return [];
+    }
+  });
 }
 
 /** Games waiting for players (status byte 0 → base58 "1"). */

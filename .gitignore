@@ -11,3 +11,6 @@ dist
 .env*
 !.env.example
 design/demo-video
+
+# QA recordings — large binaries, kept locally alongside their written reports
+docs/testing/*.mov

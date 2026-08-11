@@ -101,7 +101,12 @@ export function placePawn(pawn: Pawn, i: number): void {
  * the hop lands. The name tag is re-anchored every frame so it never drifts
  * from the figure mid-hop (fixes the source's tag-tracking bug).
  */
-function hopOneTile(pawn: Pawn, toTile: number, boardLength: number): Promise<void> {
+function hopOneTile(
+  pawn: Pawn,
+  toTile: number,
+  boardLength: number,
+  speedScale = 1,
+): Promise<void> {
   return new Promise((resolve) => {
     const from = pawnSpot(pawn.tile);
     const to = pawnSpot(toTile);
@@ -109,7 +114,7 @@ function hopOneTile(pawn: Pawn, toTile: number, boardLength: number): Promise<vo
     // Face the direction of travel.
     pawn.figure.rotation.y = Math.atan2(to.x - from.x, to.z - from.z);
 
-    const DUR = 340;
+    const DUR = 340 * speedScale;
     const t0 = performance.now();
     const frame = (now: number) => {
       const k = Math.min(1, (now - t0) / DUR);
@@ -142,19 +147,86 @@ function hopOneTile(pawn: Pawn, toTile: number, boardLength: number): Promise<vo
 const HOP_BEAT_MS = 90;
 
 /**
- * Hops a pawn forward `n` tiles, one tile at a time, matching the source's
- * movePawn(). Rejects re-entrant calls for the SAME pawn by returning early —
- * callers (the orchestrator) are responsible for not overlapping moves for a
- * single seat.
+ * Beyond this many tiles still owed, the walk stops being a performance and
+ * starts being a wait. Happens when the tab was backgrounded or a long bot
+ * sequence settled at once: the chain is many rolls ahead and playing every
+ * hop at full speed would leave the board minutes behind the truth.
  */
-export async function movePawn(pawn: Pawn, n: number, boardLength: number): Promise<void> {
-  for (let step = 0; step < n; step++) {
-    const nextTile = (pawn.tile + 1) % boardLength;
-    // Sound rides the hop itself, so a long move builds tile by tile.
-    audio.hop(step, n);
-    await hopOneTile(pawn, nextTile, boardLength);
-    if (step < n - 1) {
-      await new Promise((r) => setTimeout(r, HOP_BEAT_MS));
+const CATCHUP_TILES = 14;
+/** Hard ceiling — past this we stop walking and snap, then resume normally. */
+const SNAP_TILES = 30;
+/** Per-hop speed-up applied while catching up (still a walk, just brisk). */
+const CATCHUP_SCALE = 0.34;
+
+/**
+ * A pawn's walk in progress. The destination can be advanced mid-flight, which
+ * is the whole point: chain updates land faster than a multi-tile walk plays,
+ * so a newer tile extends the current walk instead of replacing it.
+ */
+export interface PawnWalk {
+  /** Extends the walk to a newer destination. Safe to call at any time. */
+  advanceTo(tile: number): void;
+  /** Resolves when the pawn has actually arrived at the latest destination. */
+  done: Promise<void>;
+  /** Abandons the walk at the next hop boundary (teardown only). */
+  cancel(): void;
+}
+
+/**
+ * Walks a pawn to `target`, one tile at a time, and keeps walking if the
+ * target moves while it is in flight.
+ *
+ * This replaces the old fire-and-forget movePawn(): the previous contract
+ * ("callers must not overlap moves") could not be honoured, because chain
+ * updates genuinely do overlap a walk. Rather than dropping the in-flight
+ * animation and snapping — which is what read on screen as the game
+ * fast-forwarding — the walk absorbs the new destination and carries on.
+ *
+ * Coalescing is deliberate: three updates stacking up do NOT replay three
+ * separate walks, they extend one continuous walk to the newest tile.
+ */
+export function walkPawn(pawn: Pawn, target: number, boardLength: number): PawnWalk {
+  let dest = target;
+  let cancelled = false;
+  /** Tiles walked so far, for the audio ramp across the whole journey. */
+  let walked = 0;
+
+  const remaining = (): number => (dest - pawn.tile + boardLength) % boardLength;
+
+  const run = async (): Promise<void> => {
+    while (!cancelled) {
+      let left = remaining();
+      if (left === 0) return;
+
+      // Too far behind to walk it honestly — close most of the gap at once,
+      // then walk the tail so the arrival still reads as an arrival.
+      if (left > SNAP_TILES) {
+        placePawn(pawn, (pawn.tile + left - CATCHUP_TILES + boardLength) % boardLength);
+        left = remaining();
+      }
+
+      // Compress the beat when a backlog has built up, so the board converges
+      // on the chain instead of falling further behind with every update.
+      const rush = left > CATCHUP_TILES;
+      const next = (pawn.tile + 1) % boardLength;
+      audio.hop(walked, walked + left);
+      await hopOneTile(pawn, next, boardLength, rush ? CATCHUP_SCALE : 1);
+      walked++;
+      if (cancelled) return;
+      // Re-read: the destination may have advanced during that hop.
+      if (remaining() > 0) {
+        await new Promise((r) => setTimeout(r, rush ? HOP_BEAT_MS * CATCHUP_SCALE : HOP_BEAT_MS));
+      }
     }
-  }
+  };
+
+  return {
+    advanceTo(tile: number): void {
+      dest = tile;
+    },
+    done: run(),
+    cancel(): void {
+      cancelled = true;
+    },
+  };
 }

@@ -170,33 +170,29 @@ export function useGame(pda: PublicKey, wallet: GameWallet | null) {
   // mid-flight — see the note on the subscription effect.
   const [route, setRoute] = useState<{ url: string; onEr: boolean } | null>(null);
 
+  const resolveRoute = useCallback(async () => {
+    // A failed router call is unknown, NOT undelegated. Treating it as
+    // undelegated points the client at the base layer, where a delegated
+    // game is owned by MagicBlock's delegation program — every action then
+    // fails with "owned by a different program than expected". Leaving the
+    // route unset instead keeps the last good answer and retries.
+    const status = await getDelegationStatus(pda).catch(() => null);
+    if (!status) return null;
+
+    const fqdn = "fqdn" in status ? status.fqdn : undefined;
+    const next =
+      status.isDelegated && fqdn ? { url: fqdn, onEr: true } : { url: BASE_RPC, onEr: false };
+    setRoute((prev) => (prev?.url === next.url ? prev : next));
+    return next;
+  }, [pda.toBase58()]);
+
   useEffect(() => {
-    let disposed = false;
-
-    async function resolve() {
-      // A failed router call is unknown, NOT undelegated. Treating it as
-      // undelegated points the client at the base layer, where a delegated
-      // game is owned by MagicBlock's delegation program — every action then
-      // fails with "owned by a different program than expected". Leaving the
-      // route unset instead keeps the last good answer and retries.
-      const status = await getDelegationStatus(pda).catch(() => null);
-      if (disposed || !status) return;
-
-      const fqdn = "fqdn" in status ? status.fqdn : undefined;
-      const next =
-        status.isDelegated && fqdn ? { url: fqdn, onEr: true } : { url: BASE_RPC, onEr: false };
-      setRoute((prev) => (prev?.url === next.url ? prev : next));
-    }
-
-    void resolve();
+    void resolveRoute();
     // Keep checking: a game in the lobby moves to the ER at start, and a
     // finished one comes back after settlement.
-    const poll = setInterval(resolve, 3_000);
-    return () => {
-      disposed = true;
-      clearInterval(poll);
-    };
-  }, [pda.toBase58()]);
+    const poll = setInterval(() => void resolveRoute(), 3_000);
+    return () => clearInterval(poll);
+  }, [resolveRoute]);
 
   // Subscription lifecycle. Keyed on the resolved route, so exactly one
   // subscription exists per layer and `programRef` can never be left holding
@@ -320,6 +316,17 @@ export function useGame(pda: PublicKey, wallet: GameWallet | null) {
           .postInstructions(ixs.slice(botsToAdd))
           .rpc();
         recordTx("Start game", sig, false);
+
+        // delegateGame just moved this account to the ER, but the router
+        // (and our route state) don't know that yet — the passive 3s poll
+        // would leave the very next roll aimed at the base layer, where the
+        // account is now owned by the delegation program. Chase the flip
+        // here instead of waiting on it.
+        for (let i = 0; i < 10; i++) {
+          const next = await resolveRoute();
+          if (next?.onEr) break;
+          await new Promise((r) => setTimeout(r, 300));
+        }
       } catch (e) {
         logTxError("startAndDelegate", e);
         setError(describeTxError(e));
@@ -328,7 +335,7 @@ export function useGame(pda: PublicKey, wallet: GameWallet | null) {
         setBusy(false);
       }
     },
-    [wallet, pda, walletProgram, recordTx],
+    [wallet, pda, walletProgram, recordTx, resolveRoute],
   );
 
   // Auto-crank: bot turns and blown deadlines. Every connected client does
